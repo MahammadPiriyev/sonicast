@@ -1,0 +1,45 @@
+# --- .NET build output ---
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Aa]rm64/
+artifacts/
+publish/
+*.nupkg
+*.snupkg
+
+# --- Test results / coverage ---
+[Tt]est[Rr]esult*/
+*.trx
+coverage*.json
+coverage*.xml
+*.coverage
+*.coveragexml
+
+# --- IDE / editor ---
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userprefs
+*.DotSettings.user
+
+# --- OS ---
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+
+# --- Local audio captures used during manual testing ---
+*.wav
+*.raw
+!tests/**/fixtures/**/*.wav
+
+# --- Secrets ---
+.env
+*.pfx
+*.snk
