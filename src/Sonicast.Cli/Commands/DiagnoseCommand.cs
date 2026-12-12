@@ -37,12 +37,14 @@ internal static class DiagnoseCommand
 
         var probes = new List<object>();
         var probeResults = new List<IReadOnlyList<FormatProbeResult>>();
+        var enginePeriods = new List<EnginePeriodProbeResult>();
         var index = 0;
         foreach (var e in resolver.Active)
         {
             index++;
             var results = backend.ProbeFormats(e.Id, ProbeRates);
             probeResults.Add(results);
+            enginePeriods.Add(backend.ProbeEnginePeriods(e.Id));
             probes.Add(new { index, shortId = EndpointSelector.ShortId(e.Id), name = e.FriendlyName, mixFormat = e.MixFormat?.ToString(), results });
         }
 
@@ -73,6 +75,7 @@ internal static class DiagnoseCommand
                 nativeEndpoints = resolver.Active.Where(e => e.IsNative).Select(e => EndpointSelector.ShortId(e.Id)).ToArray(),
             },
             renderFormatProbe = probes,
+            enginePeriodProbe = enginePeriods,
             captureProbe = capture,
         };
 
@@ -116,6 +119,13 @@ internal static class DiagnoseCommand
             }
         }
 
+        Console.WriteLine("Shared-mode engine periods (Initialize only, never started; Measured by probe, stream latency is OS-reported/estimated)");
+        Console.WriteLine("  Note: a reduced period applies to the whole endpoint while a low-latency stream is open and can affect other applications on it.");
+        for (var i = 0; i < enginePeriods.Count; i++)
+        {
+            Console.WriteLine($"  #{i + 1} {PeriodSummary(enginePeriods[i])}");
+        }
+
         if (capture is not null)
         {
             Console.WriteLine("Process-loopback capture probe (EXCLUDE own process tree; levels only, nothing stored)");
@@ -124,6 +134,29 @@ internal static class DiagnoseCommand
 
         return exit;
     }
+
+    private static string PeriodSummary(EnginePeriodProbeResult r)
+    {
+        if (r.MixSampleRate == 0)
+        {
+            return $"unavailable ({r.PeriodError})";
+        }
+
+        var range = r.PeriodError is null
+            ? $"engine period default {Ms(r.DefaultPeriodMilliseconds)} / fundamental {Ms(r.FundamentalPeriodMilliseconds)} / min {Ms(r.MinPeriodMilliseconds)} / max {Ms(r.MaxPeriodMilliseconds)}"
+            : $"engine period range unavailable ({r.PeriodError})";
+        var regular = r.RegularError is null
+            ? $"regular path buffer {r.RegularBufferFrames} frames, stream latency {Ms(r.RegularStreamLatencyMilliseconds)}"
+            : $"regular path failed ({r.RegularError})";
+        var low = r.LowLatencyError is null
+            ? r.LowLatencyPeriodFrames == 0
+                ? "low-latency path not tried"
+                : $"low-latency path period {r.LowLatencyPeriodFrames} frames, buffer {r.LowLatencyBufferFrames} frames, stream latency {Ms(r.LowLatencyStreamLatencyMilliseconds)}"
+            : $"low-latency path unavailable ({r.LowLatencyError}); start would fall back to the regular path";
+        return $"{r.MixSampleRate} Hz: {range}; {regular}; {low}";
+    }
+
+    private static string Ms(double? v) => v is { } x ? x.ToString("0.00", CultureInfo.InvariantCulture) + " ms" : "n/a";
 
     private static (object Result, int Exit) ProbeCapture(double seconds, WindowsAudioBackend backend)
     {

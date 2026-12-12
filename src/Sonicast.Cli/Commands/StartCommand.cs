@@ -4,9 +4,11 @@ using System.Globalization;
 using Sonicast.Core.Audio;
 using Sonicast.Core.Capture;
 using Sonicast.Core.Endpoints;
+using Sonicast.Core.Diagnostics;
 using Sonicast.Core.Engine;
 using Sonicast.Core.Rendering;
 using Sonicast.Core.Routing;
+using Sonicast.Core.Synchronization;
 using Sonicast.Audio.Windows;
 
 namespace Sonicast.Cli.Commands;
@@ -17,7 +19,7 @@ internal static class StartCommand
 
     public static int Run(ParsedArgs args, WindowsAudioBackend backend)
     {
-        var sourceText = args.Single("source") ?? throw new UsageException("--source is required (tone, process, or endpoint:<e>).");
+        var sourceText = args.Single("source") ?? throw new UsageException("--source is required (tone, process, app:<pid|name>, or endpoint:<e>).");
         var targetTokens = args.Values("targets");
         var duration = args.Number("duration", 0.1, 7 * 24 * 3600);
         var frequency = args.Number("frequency", 20, 20000) ?? 440;
@@ -43,6 +45,7 @@ internal static class StartCommand
         // Source mode.
         SourceKind kind;
         EndpointInfo? sourceEndpoint = null;
+        uint appProcessId = 0;
         if (sourceText.Equals("tone", StringComparison.OrdinalIgnoreCase))
         {
             kind = SourceKind.Tone;
@@ -50,6 +53,15 @@ internal static class StartCommand
         else if (sourceText.Equals("process", StringComparison.OrdinalIgnoreCase))
         {
             kind = SourceKind.ProcessLoopback;
+        }
+        else if (sourceText.StartsWith(AppSourceSpec.Prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            kind = SourceKind.ApplicationLoopback;
+            if (!AppSourceSpec.TryResolve(sourceText[AppSourceSpec.Prefix.Length..], out appProcessId, out var appError))
+            {
+                Console.Error.WriteLine("error: source: " + appError);
+                return ExitCodes.InvalidRouting;
+            }
         }
         else if (sourceText.StartsWith("endpoint:", StringComparison.OrdinalIgnoreCase))
         {
@@ -62,12 +74,12 @@ internal static class StartCommand
         }
         else
         {
-            throw new UsageException($"Unknown source '{sourceText}'. Use tone, process, or endpoint:<e>.");
+            throw new UsageException($"Unknown source '{sourceText}'. Use tone, process, app:<pid|name>, or endpoint:<e>.");
         }
 
-        if (allowNative && kind != SourceKind.ProcessLoopback)
+        if (allowNative && kind is not (SourceKind.ProcessLoopback or SourceKind.ApplicationLoopback))
         {
-            throw new UsageException("--allow-native only applies to --source process.");
+            throw new UsageException("--allow-native only applies to --source process or --source app:<pid|name>.");
         }
 
         if (kind != SourceKind.Tone && (args.Has("frequency") || args.Has("amplitude")))
@@ -138,13 +150,16 @@ internal static class StartCommand
             }
         }
 
-        var endpointDelays = synchronization.Resolve(resolver, decision.Targets,
-            synchronization.Profile is null ? null : CalibrationStore.ForCurrentUser(),
-            DateTimeOffset.UtcNow, message => Console.WriteLine("WARNING: " + message));
+        var calibrationStore = synchronization.Profile is null ? null : CalibrationStore.ForCurrentUser();
+        var now = DateTimeOffset.UtcNow;
+        var endpointDelays = synchronization.Resolve(resolver, decision.Targets, calibrationStore,
+            now, message => Console.WriteLine("WARNING: " + message));
+        var outputLatencies = synchronization.ResolveOutputLatencies(decision.Targets, calibrationStore, now);
 
         if (synchronization.Enabled)
         {
             Console.WriteLine("Synchronization is enabled for Sonicast-managed streams only. Buffer/clock status is not proof of acoustic alignment.");
+            Console.WriteLine($"Sync mode: {ModeName(synchronization.Mode)}.");
             if (kind != SourceKind.Tone)
             {
                 Console.WriteLine("Mirror Mode: the original Windows playback is outside Sonicast and cannot be delayed.");
@@ -163,7 +178,9 @@ internal static class StartCommand
             duration ??= DefaultToneSeconds;
         }
 
-        using var engine = CreateEngine(backend, kind, allowNative, sourceEndpoint, decision, gains, latencyMs, frequency, (float)amplitude, synchronization.Enabled, endpointDelays);
+        var renderSinks = new List<WasapiRenderSink>();
+        using var engine = CreateEngine(backend, kind, allowNative, sourceEndpoint, appProcessId, decision, gains, latencyMs, frequency,
+            (float)amplitude, synchronization, endpointDelays, outputLatencies, renderSinks);
         using var cancel = new CancellationTokenSource();
         ConsoleCancelEventHandler onCancel = (_, e) =>
         {
@@ -179,7 +196,7 @@ internal static class StartCommand
         Console.CancelKeyPress += onCancel;
         try
         {
-            return RunEngine(backend, engine, decision, duration, statsSeconds, cancel.Token);
+            return RunEngine(backend, engine, decision, duration, statsSeconds, synchronization.Mode, renderSinks, cancel.Token);
         }
         finally
         {
@@ -200,21 +217,28 @@ internal static class StartCommand
         SourceKind kind,
         bool allowNative,
         EndpointInfo? sourceEndpoint,
+        uint appProcessId,
         RoutingDecision decision,
         Dictionary<string, float> gains,
         double latencyMs,
         double frequency,
         float amplitude,
-        bool synchronize,
-        IReadOnlyDictionary<string, double> endpointDelays)
+        SyncCommandOptions synchronization,
+        IReadOnlyDictionary<string, double> endpointDelays,
+        IReadOnlyDictionary<string, double> outputLatencies,
+        List<WasapiRenderSink> renderSinks)
     {
+        // The low-latency render path is opt in, per endpoint, and only with --sync --mode low-latency.
+        var lowLatency = synchronization.Enabled && synchronization.Mode == SyncMode.LowLatency;
         var sinks = new List<IRenderSink>(decision.Targets.Count);
         IAudioSource? source = null;
         try
         {
             foreach (var t in decision.Targets)
             {
-                sinks.Add(backend.CreateRenderSink(t));
+                var sink = backend.CreateRenderSink(t, lowLatency);
+                renderSinks.Add(sink);
+                sinks.Add(sink);
             }
 
             if (kind == SourceKind.Tone)
@@ -224,6 +248,10 @@ internal static class StartCommand
             else if (kind == SourceKind.ProcessLoopback)
             {
                 source = backend.CreateProcessLoopback();
+            }
+            else if (kind == SourceKind.ApplicationLoopback)
+            {
+                source = backend.CreateApplicationLoopback(appProcessId);
             }
             else
             {
@@ -237,8 +265,10 @@ internal static class StartCommand
                 AllowNative = allowNative,
                 TargetLatencyMilliseconds = latencyMs,
                 Gains = gains,
-                Synchronize = synchronize,
+                Synchronize = synchronization.Enabled,
+                SyncMode = synchronization.Mode,
                 EndpointDelayMilliseconds = endpointDelays,
+                EndpointOutputLatencyMilliseconds = outputLatencies,
             });
         }
         catch
@@ -259,6 +289,8 @@ internal static class StartCommand
         RoutingDecision decision,
         double? duration,
         double statsSeconds,
+        SyncMode mode,
+        IReadOnlyList<WasapiRenderSink> renderSinks,
         CancellationToken cancel)
     {
         Console.WriteLine($"Sonicast start: source = {engine.GetSnapshot().Source}; {decision.Targets.Count} target(s).");
@@ -281,6 +313,7 @@ internal static class StartCommand
         var result = engine.Start();
         var snapshot = engine.GetSnapshot();
         PrintStartup(snapshot);
+        PrintLowLatency(renderSinks);
         if (result != EngineStartResult.Started)
         {
             var hungAtStart = engine.Stop();
@@ -326,7 +359,7 @@ internal static class StartCommand
             if (elapsed >= nextStats)
             {
                 nextStats += statsSeconds;
-                PrintStats(engine.GetSnapshot());
+                PrintStats(engine.GetSnapshot(), mode);
             }
 
             if (engine.IsDead)
@@ -348,7 +381,7 @@ internal static class StartCommand
         Console.WriteLine(cancel.IsCancellationRequested ? "Stopping (Ctrl+C)..." : "Stopping...");
         var hung = engine.Stop();
         var final = engine.GetSnapshot();
-        PrintStats(final, final: true);
+        PrintStats(final, mode, final: true);
         ReportHung(hung);
         ReportShutdownErrors(final);
         if (exitCode == ExitCodes.Ok && final.SourceFault is { } lateFault)
@@ -420,7 +453,7 @@ internal static class StartCommand
         }
     }
 
-    private static void PrintStats(EngineSnapshot s, bool final = false)
+    private static void PrintStats(EngineSnapshot s, SyncMode mode, bool final = false)
     {
         var header = final ? "Final diagnostics" : "Diagnostics";
         Console.WriteLine($"{header} @ {s.Elapsed.TotalSeconds:0.0} s (measured software time): source frames {s.FramesCaptured}, ring written {s.RingFramesWritten}, " +
@@ -445,12 +478,71 @@ internal static class StartCommand
                                   $"device queue {Ms(e.EstimatedQueueMilliseconds)} (estimated); acoustic latency unknown");
             }
 
+            if (e.Latency.Count > 0)
+            {
+                Console.WriteLine("    latency stages: " + FormatLatency(e.Latency) +
+                                  $"; presentation {Ms(e.PresentationLatencyMilliseconds)} (known stages only, lower bound unless calibrated)");
+            }
+
             if (e.Error is not null)
             {
                 Console.WriteLine($"    error: {e.Error}");
             }
         }
+
+        if (mode == SyncMode.VideoSync)
+        {
+            PrintAudioVideoOffset(s);
+        }
     }
+
+    internal static string FormatLatency(IReadOnlyList<LatencyComponent> stages) =>
+        string.Join(", ", stages.Select(c => c.Milliseconds is { } v
+            ? $"{c.Stage} {v:0.0} ms ({EvidenceLabel(c.Evidence)})"
+            : $"{c.Stage} unknown ({EvidenceLabel(c.Evidence)})"));
+
+    internal static string EvidenceLabel(LatencyEvidence evidence) => evidence.ToString().ToLowerInvariant();
+
+    /// <summary>
+    /// The offset is for the media player to apply; Sonicast cannot delay an application's video. No player-specific
+    /// option names are given here because they differ between players and versions.
+    /// </summary>
+    private static void PrintAudioVideoOffset(EngineSnapshot s)
+    {
+        if (s.AudioVideoOffsetMilliseconds is { } offset)
+        {
+            var evidence = s.AudioVideoOffsetEvidence is { } e ? EvidenceLabel(e) : "unknown";
+            Console.WriteLine($"  Audio/video offset: {offset:+0.0;-0.0;0.0} ms ({evidence}); positive = audio is late by this much.");
+        }
+        else
+        {
+            Console.WriteLine("  Audio/video offset: n/a (not yet available).");
+        }
+
+        Console.WriteLine("  Hint: enter this offset in your media player's audio/video sync (audio delay) setting; it is an offset for the player to apply, not applied by Sonicast.");
+    }
+
+    private static void PrintLowLatency(IReadOnlyList<WasapiRenderSink> sinks)
+    {
+        foreach (var sink in sinks)
+        {
+            if (!sink.LowLatencyRequested)
+            {
+                continue;
+            }
+
+            Console.WriteLine(sink.LowLatencyActive
+                ? $"  low-latency: {sink.DisplayName} uses the {Ms(sink.DevicePeriodMilliseconds)} engine period (OS-reported, estimated)."
+                : $"  low-latency: {sink.DisplayName} fell back to the regular path ({sink.LowLatencyFallbackReason ?? "not initialized"}).");
+        }
+    }
+
+    internal static string ModeName(SyncMode mode) => mode switch
+    {
+        SyncMode.LowLatency => "low-latency",
+        SyncMode.VideoSync => "video",
+        _ => "synchronized",
+    };
 
     private static string Ms(double? v) => v is { } x ? $"{x:0.0} ms" : "n/a";
 

@@ -1,9 +1,10 @@
 using System.Globalization;
 using Sonicast.Core.Endpoints;
+using Sonicast.Core.Synchronization;
 
 namespace Sonicast.Cli;
 
-internal sealed record SyncCommandOptions(bool Enabled, IReadOnlyList<string> Delays, string? Profile)
+internal sealed record SyncCommandOptions(bool Enabled, IReadOnlyList<string> Delays, string? Profile, SyncMode Mode = SyncMode.Synchronized)
 {
     public static SyncCommandOptions Parse(ParsedArgs args)
     {
@@ -27,7 +28,64 @@ internal sealed record SyncCommandOptions(bool Enabled, IReadOnlyList<string> De
             throw new UsageException("--delay and --profile require --sync.");
         }
 
-        return new SyncCommandOptions(sync, delays, profile);
+        var mode = ParseMode(args, sync);
+        return new SyncCommandOptions(sync, delays, profile, mode);
+    }
+
+    /// <summary>Parses <c>--mode synchronized|low-latency|video</c>; it requires <c>--sync</c>.</summary>
+    internal static SyncMode ParseMode(ParsedArgs args, bool sync)
+    {
+        var hasMode = args.Has("mode");
+        var text = args.Single("mode");
+        if (hasMode && text is null)
+        {
+            throw new UsageException("--mode requires a value: synchronized, low-latency or video.");
+        }
+
+        if (!hasMode)
+        {
+            return SyncMode.Synchronized;
+        }
+
+        if (!sync)
+        {
+            throw new UsageException("--mode requires --sync.");
+        }
+
+        return text!.ToLowerInvariant() switch
+        {
+            "synchronized" => SyncMode.Synchronized,
+            "low-latency" => SyncMode.LowLatency,
+            "video" => SyncMode.VideoSync,
+            _ => throw new UsageException($"Unknown --mode '{text}'. Use synchronized, low-latency or video."),
+        };
+    }
+
+    /// <summary>
+    /// Absolute output latencies (beyond the OS stream) stored in the profile for valid, selected targets. Stale or
+    /// changed entries are skipped here; <see cref="Resolve"/> already rejects them unless an explicit delay overrides.
+    /// </summary>
+    public IReadOnlyDictionary<string, double> ResolveOutputLatencies(
+        IReadOnlyList<EndpointInfo> targets, CalibrationStore? store, DateTimeOffset now)
+    {
+        var result = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (Profile is not { } profileName || store is null)
+        {
+            return result;
+        }
+
+        var profile = store.Read(profileName);
+        foreach (var endpoint in targets)
+        {
+            if (profile.Entries.TryGetValue(CalibrationStore.Key(endpoint.Id), out var entry) &&
+                entry.OutputLatencyMilliseconds is { } latency &&
+                CalibrationStore.InvalidReason(entry, endpoint, now) is null)
+            {
+                result[endpoint.Id] = latency;
+            }
+        }
+
+        return result;
     }
 
     public IReadOnlyDictionary<string, double> Resolve(

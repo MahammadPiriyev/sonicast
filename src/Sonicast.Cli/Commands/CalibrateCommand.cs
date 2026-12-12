@@ -23,13 +23,37 @@ internal static class CalibrateCommand
             case "set":
             {
                 var endpoint = args.Single("endpoint") ?? throw new UsageException("--endpoint is required.");
+                var outputLatency = args.Number("output-latency-ms", 0, CalibrationStore.MaximumDelayMilliseconds);
                 var delay = args.Number("delay-ms", 0, CalibrationStore.MaximumDelayMilliseconds) ??
-                    throw new UsageException("--delay-ms is required.");
+                    (outputLatency is null ? throw new UsageException("--delay-ms is required.") : 0);
                 var uncertainty = args.Number("uncertainty-ms", 0, CalibrationStore.MaximumDelayMilliseconds);
+                var kind = args.Single("output-latency-kind")?.ToLowerInvariant();
+                if (args.Has("output-latency-kind") && kind is null)
+                {
+                    throw new UsageException("--output-latency-kind requires measured or estimated.");
+                }
+
+                if (kind is not null && outputLatency is null)
+                {
+                    throw new UsageException("--output-latency-kind requires --output-latency-ms.");
+                }
+
+                if (kind is not null && !CalibrationStore.ValidEvidence(kind))
+                {
+                    throw new UsageException("--output-latency-kind must be 'measured' or 'estimated'.");
+                }
+
+                // An unlabelled value is never presented as measured.
+                kind ??= outputLatency is null ? null : CalibrationStore.EvidenceEstimated;
                 args.RejectUnknownOptions();
                 var device = Find(resolve(), endpoint);
-                store.Set(profile, device, delay, uncertainty, now);
+                store.Set(profile, device, delay, uncertainty, now, outputLatency, kind);
                 Console.WriteLine($"Saved {FormatMs(delay)} added delay in profile '{profile}' for {device.FriendlyName}.");
+                if (outputLatency is { } saved)
+                {
+                    Console.WriteLine($"Saved {FormatMs(saved)} output latency beyond the OS stream ({kind}).");
+                }
+
                 Console.WriteLine("This is manual compensation, not measured acoustic synchronization.");
                 break;
             }
@@ -57,6 +81,7 @@ internal static class CalibrateCommand
                     {
                         var uncertainty = entry.UncertaintyMilliseconds is { } u ? FormatMs(u) : "unknown";
                         Console.WriteLine($"{key[..12]}: +{FormatMs(entry.DelayMilliseconds)}, uncertainty {uncertainty}; " +
+                            $"{(entry.OutputLatencyMilliseconds is { } o ? $"output latency {FormatMs(o)} ({entry.OutputLatencyEvidence}); " : string.Empty)}" +
                             $"{entry.MixFormat}; {entry.Transport}; saved {entry.CalibratedAtUtc:yyyy-MM-dd HH:mm} UTC");
                     }
                 }
