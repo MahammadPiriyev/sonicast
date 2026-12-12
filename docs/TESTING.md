@@ -47,7 +47,9 @@ The [CI workflow](../.github/workflows/ci.yml) runs the portable commands on Win
 
 ## Phase 02B physical regression
 
-**Status for all four checks: PENDING HUMAN.** The [Phase 02 observations](phases/PHASE-02.md#9-physical-hardware-validation) cover the earlier build. These commands are for a separate human run on the refactored build.
+The maintainer confirmed simultaneous Bluetooth and AUX playback, system-audio capture, and duplicate-free mirroring on the refactored build. Acoustic synchronization measurements and simultaneous playback to multiple Bluetooth devices remain **PENDING**. The commands below reproduce the playback checks and the non-audible R1 routing rejection.
+
+The Phase 02B closeout verified the R1 CLI rejection with exit code 2 while the session mutex was held to prevent playback. [Routing verification](phases/PHASE-02B.md#ci-and-physical-checks)
 
 Run from the repo root in PowerShell after building Release. Follow HW-SAFE-00 below. Keep both devices at low volume, keep headphones out of your ears during the first run, and stop on unexpected sound. Connect one Bluetooth stereo endpoint and one independently addressable AUX output. Use the CLI list to enter their current indices locally. Avoid the Bluetooth hands-free endpoint.
 
@@ -91,7 +93,7 @@ After any device or default change, run `list` again and re-enter the indices. I
 
 # Hardware test matrix
 
-The maintainer confirmed simultaneous Bluetooth and AUX playback, system-audio capture, and duplicate-free mirroring in the tested Phase 02 configuration. An audible latency difference remains. Row-specific procedures, quantitative criteria, and multi-Bluetooth cases below remain `PENDING` where their results were not recorded. [Phase 02 observations](phases/PHASE-02.md#9-physical-hardware-validation)
+The maintainer confirmed simultaneous Bluetooth and AUX playback, system-audio capture, and duplicate-free mirroring in Phase 02 and again on the Phase 02B build. Acoustic synchronization measurements, row-specific quantitative criteria, and multi-Bluetooth cases below remain `PENDING` where their results were not recorded. [Phase 02 observations](phases/PHASE-02.md#9-physical-hardware-validation) · [Phase 02B verification](phases/PHASE-02B.md#ci-and-physical-checks)
 
 - CLI syntax as implemented in Phase 02 (D-030): `start --source <tone|process|endpoint:<e>> --targets <e> [<e> ...]`; targets may be space- or comma-separated. Run from the repo root as `dotnet run --project src/Sonicast.Cli -c Release -- <command>` (shown below as `sonicast <command>`).
 - **Phase** column: `PoC` = required or possible in Phase 02; `03+`, `04`, `06`, `09` = later phases; `Info` = documentation only, with no pass/fail.

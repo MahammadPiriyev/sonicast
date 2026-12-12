@@ -3,7 +3,7 @@
 _Last updated: 2026-12-12_
 
 ## Current phase
-**Phase 02B — Cross-platform architecture implemented and locally verified.** SDK 10.0.405 built Debug and Release with zero warnings and errors. All 250 tests passed on Windows, including seven non-audible device cases. The [Phase 02B report](phases/PHASE-02B.md) records implementation, review and verification.
+**Phase 02B — Cross-platform architecture complete.** SDK 10.0.405 built Debug and Release with zero warnings and errors. All 250 tests passed on Windows, including seven non-audible device cases. The maintainer confirmed Bluetooth and AUX playback, system-audio capture, and duplicate-free mirroring on the refactored build. The [Phase 02B report](phases/PHASE-02B.md) records implementation, review and verification.
 
 ## Completed
 - **Phase 00** — initialization (`07ad667`).
@@ -17,8 +17,8 @@ _Last updated: 2026-12-12_
 
 ## Pending verification
 
-- Phase 02B physical regression checks await maintainer confirmation. [Checklist](TESTING.md#phase-02b-physical-regression)
-- Hosted CI execution status is recorded in the [Phase 02B report](phases/PHASE-02B.md).
+- Acoustic synchronization and simultaneous playback to multiple Bluetooth devices remain pending. [Hardware matrix](TESTING.md#hardware-test-matrix)
+- Hosted CI check status is available from the [workflow runs](https://github.com/MahammadPiriyev/sonicast/actions/workflows/ci.yml).
 
 ## Known blockers / risks
 | ID | Status | Next action |

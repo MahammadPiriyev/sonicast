@@ -8,7 +8,7 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 | 00 | Initialization | Complete (commit 07ad667) |
 | 01 | Research and Feasibility | Complete — CONDITIONAL GO |
 | 02 | Windows Proof of Concept | Complete for the tested Bluetooth and AUX configuration ([PHASE-02.md](phases/PHASE-02.md)) |
-| 02B | Cross-platform architecture | Implemented and locally verified. Hosted CI and physical regression pending. [Report](phases/PHASE-02B.md) |
+| 02B | Cross-platform architecture | Complete. Maintainer-confirmed Bluetooth/AUX, system capture, and duplicate-free mirroring. [Report](phases/PHASE-02B.md) |
 | 03 | Production Core Audio Engine | Planned |
 | 04 | Synchronization and latency compensation | Planned |
 | 05 | Avalonia desktop UI | Planned |

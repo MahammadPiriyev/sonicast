@@ -12,9 +12,7 @@ no telemetry, no kernel drivers (user-mode first).
 
 ## Status
 
-The maintainer confirmed simultaneous Bluetooth and AUX playback, system-audio capture, and duplicate-free mirroring in the tested Phase 02 configuration. An audible delay remains between the outputs. [Phase 02 report](docs/phases/PHASE-02.md)
-
-Phase 02B separates the portable audio engine from the Windows backend. Windows is the supported audio platform. PipeWire on Linux and Core Audio on macOS are planned. [Phase 02B report](docs/phases/PHASE-02B.md)
+Phase 02B separates the portable audio engine from the Windows backend. The maintainer confirmed simultaneous Bluetooth and AUX playback, system-audio capture, and duplicate-free mirroring on the refactored build. Synchronization and multi-Bluetooth hardware validation remain pending. Windows is the supported audio platform. PipeWire on Linux and Core Audio on macOS are planned. [Phase 02B report](docs/phases/PHASE-02B.md)
 
 ## Build and run (prototype)
 

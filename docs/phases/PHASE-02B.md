@@ -49,15 +49,17 @@ The pre-change Debug and Release builds passed with zero warnings. The full base
 
 The original 238 cases retain their coverage. The twelve additional cases cover assembly boundaries, captured-source identity and fail-closed disposal, scheduling preparation and stop after normal operation or prefill failure, Windows process-loopback capability limits, and creation of an unopened endpoint loopback with a reported source identity. Windows role and device-container cases moved to the Windows suite. The 50-cycle lifecycle check retains thread and disposal assertions on every platform. Handle/file-descriptor counts are checked on Windows and Linux because .NET does not populate the count on macOS.
 
-Implementation and local acceptance are complete. Hosted CI execution and the new physical regression checks remain pending. Phase 03 requires separate approval.
+Phase 02B is complete for the tested Windows configuration. The maintainer confirmed post-refactoring playback and capture. Phase 03 requires separate approval.
 
 ## CI and physical checks
 
 The [CI workflow](../../.github/workflows/ci.yml) builds and runs Core tests on Windows, Ubuntu, and macOS. A Windows job builds the entire solution and runs the deterministic Windows tests. Hosted runners exclude the hardware trait. The workflow uses the repository SDK pin and read-only repository access. [GitHub Actions workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) · [Checkout v6](https://github.com/actions/checkout/tree/v6) · [Setup .NET v5](https://github.com/actions/setup-dotnet/tree/v5)
 
-Hosted jobs have not executed for this local revision. Local validation ran on Windows. The available Ubuntu WSL installation contains .NET SDK 8 only.
+Hosted Windows, Ubuntu, and macOS results are available from the [workflow runs](https://github.com/MahammadPiriyev/sonicast/actions/workflows/ci.yml). The local verification in this report ran on Windows.
 
-The four [physical regression checks](../TESTING.md#phase-02b-physical-regression) are **PENDING HUMAN** for this refactored build. The Phase 02 confirmations apply to the earlier build. Phase 02B verification did not start playback, create audio devices, install drivers, or change OS audio settings.
+The maintainer confirmed that the refactored build played audio through Bluetooth and AUX simultaneously, captured system audio, and mirrored it without duplicate playback in the tested setup. Acoustic synchronization measurements and simultaneous playback to multiple Bluetooth devices remain **PENDING**. [Playback regression checklist](../TESTING.md#phase-02b-physical-regression)
+
+The closeout reran all 250 Release tests with zero failures or skips. With the Sonicast session mutex held as a backstop against starting audio, the Windows CLI rejected a captured endpoint used as a target (R1, exit 2) and a native target without opt-in (R3, exit 2). With `--allow-native`, it printed the duplicate-playback warning before the mutex blocked start (R7, exit 5). The mutex also blocked `diagnose` (exit 5). Automated tests cover the process-tree exclusion guard, default-output mute and unmute, the capture start gate, and per-output failure isolation. No OS audio settings changed during the closeout checks.
 
 ## Independent review and open risks
 
