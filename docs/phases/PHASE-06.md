@@ -45,8 +45,29 @@ No physical latency or acoustic synchronization was measured in this phase. The 
 
 Two short process samples were taken during the assisted check. A 5.01 s interactive sample recorded 3.42 process CPU seconds, a 264.5 MiB working set and 765 handles. A 5.02 s sample after the window showed Ready recorded 0.75 process CPU seconds, a 209.3 MiB working set and 891 handles. These are spot observations during an interactive session with other development workloads. The repeated replacement test verifies disposal counts. A steady-state performance and memory soak remains pending.
 
+## Desktop redesign
+
+The desktop window was reduced to one screen: source, playback devices and a single Start/Stop control with the master level. Pages for synchronization, devices and diagnostics were folded into Settings > Advanced without removing engine functions. The interface uses its own control themes, design tokens and icons for buttons, switches, sliders, dropdowns, segmented controls, tooltips and disclosures, with Dark, Light and System appearance. Device rows follow live Windows notifications, so the manual Refresh button was removed. Each row shows a transport icon, the connection state and, while casting, the device's own peak meter. The device slider is the Windows endpoint volume and mute; the Sonicast level per device stays under Advanced. [Volume model](../ARCHITECTURE.md#desktop-interface-and-volume-model) · [D-050](../DECISIONS.md)
+
+### Verification
+
+Release build with warnings as errors passed with 0 warnings. The hardware-independent Release suite passed 507 tests (503 before the redesign plus 4 endpoint volume tests for external updates without echo, single writes, lifecycle release and the fallback level). The 11 non-audible hardware-trait cases passed. A technical review of the volume and lifecycle changes approved them with changes; both confirmed findings (independent COM release and stale notifications after reattachment) were fixed before these runs.
+
+| Check | Result |
+|---|---|
+| Dark and Light appearance, Settings sheet, Advanced section, narrow (about 500 px) and wide windows | Inspected in the running application |
+| Accessible names and keyboard focus for controls | Checked through UI Automation |
+| Sonicast slider to Windows and Windows volume keys to Sonicast on the default analog output | PASS, automated through UI Automation; original level restored |
+| Mute from Sonicast | PASS through UI Automation |
+| Casting to an analog output while wired headphones are the Windows default | PASS: route showed Casting and the maintainer heard the output |
+| Windows Volume Mixer change on the casting output | PASS, maintainer-confirmed: the row updated immediately |
+| Wired headphones unplugged and plugged back during casting | PASS, maintainer-confirmed: casting continued on the other output |
+| Bluetooth hardware volume buttons, USB and HDMI outputs | PENDING (manual) |
+| CPU and memory during an active session with meters | Not measured |
+
 ## Open limitations
 
 - Output identity is the exact Windows endpoint ID. Re-pairing a device or replacing its driver can require selecting its new endpoint. A headphone profile switch follows the same rule.
 - Existing synchronized outputs approach a new timing target at a bounded correction rate. Large changes can take longer to converge. Acoustic alignment still depends on valid calibration and physical measurement.
+- A device that is removed and returns between two catalog snapshots keeps its earlier volume control until its next state change. Its Windows volume row may then stop following external changes.
 - A driver call that never returns cannot be safely disposed underneath its render thread. Sonicast keeps the lease while draining a retired generation and releases it when the old stream closes or the process exits.

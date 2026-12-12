@@ -1,10 +1,12 @@
 # Sonicast Progress
 
-_Last updated: 2026-12-12_
+_Last updated: 2026-12-13_
 
 ## Current phase
 
 **Phase 06 — Device lifecycle and recovery is in verification.** Desktop output changes now use a persistent capture session with independent output attachment and retirement. Windows notifications drive device discovery and bounded recovery. [Phase 06 report](phases/PHASE-06.md)
+
+The desktop was redesigned as a single screen with custom controls, Dark/Light/System appearance and two-way Windows endpoint volume per device. The Release suite passed 507 automated cases and 11 non-audible device cases. Casting, mixer volume sync and a wired unplug/replug were confirmed manually; Bluetooth hardware volume, USB and HDMI checks remain pending. [Desktop redesign](phases/PHASE-06.md#desktop-redesign)
 
 ## Phase 05 baseline
 

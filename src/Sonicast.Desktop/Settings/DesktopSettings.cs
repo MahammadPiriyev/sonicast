@@ -10,7 +10,7 @@ internal enum Appearance
     Dark,
 }
 
-internal sealed record WindowPlacement(double Width = 1080, double Height = 765,
+internal sealed record WindowPlacement(double Width = 720, double Height = 760,
     int? X = null, int? Y = null, bool Maximized = false);
 
 internal sealed record OutputPreference(bool Selected = false, double Volume = 100, double? Delay = null, string? Name = null);
@@ -43,7 +43,7 @@ internal sealed class SettingsStore(string path)
             if (settings is null || settings.Version != 1 || settings.Outputs is null || settings.Window is null ||
                 !Enum.IsDefined(settings.Appearance) || !Enum.IsDefined(settings.Mode) ||
                 settings.MasterVolume is not (>= 0 and <= 100) || settings.BufferMilliseconds is not (>= 20 and <= 1000) ||
-                settings.Window.Width is not (>= 640 and <= 10000) || settings.Window.Height is not (>= 510 and <= 10000) ||
+                settings.Window.Width is not (>= 480 and <= 10000) || settings.Window.Height is not (>= 510 and <= 10000) ||
                 settings.Outputs.Values.Any(output => output is null || output.Volume is not (>= 0 and <= 100) ||
                     output.Delay is not (null or (>= 0 and <= 1000))))
             {

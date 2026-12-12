@@ -37,9 +37,10 @@ internal sealed partial class App(EventWaitHandle activation) : Application
             update.Tick += (_, _) =>
             {
                 model.Poll();
-                if (window.IsVisible && model.ShowOverview)
+                if (window.IsVisible && window.WindowState != WindowState.Minimized)
                 {
                     window.SampleMeter();
+                    model.SampleLevels();
                 }
             };
             var saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -84,7 +85,7 @@ internal sealed partial class App(EventWaitHandle activation) : Application
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
-                    model.SettingsWarning = "Desktop preferences could not be saved. Check your local Sonicast folder.";
+                    model.SettingsWarning = "Sonicast couldn't save your preferences. Check that the Sonicast folder in your local app data is writable.";
                 }
             }
 
@@ -114,11 +115,19 @@ internal sealed partial class App(EventWaitHandle activation) : Application
             model.PreferencesChanged += QueueSave;
             QueueSave();
             window.PlacementChanged += QueueSave;
+            var tray = TrayIcon.GetIcons(this)![0];
+            var trayToggle = tray.Menu!.Items.OfType<NativeMenuItem>().ElementAt(1);
             void UpdatePolling(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
             {
                 if (args.PropertyName is nameof(model.Starting) or nameof(model.Running) or nameof(model.Stopping))
                 {
                     update.IsEnabled = model.Starting || model.Running || model.Stopping;
+                }
+
+                if (args.PropertyName is nameof(model.Headline) or nameof(model.StartStopLabel))
+                {
+                    trayToggle.Header = model.StartStopLabel;
+                    tray.ToolTipText = $"Sonicast: {model.Headline}";
                 }
             }
 
@@ -140,10 +149,9 @@ internal sealed partial class App(EventWaitHandle activation) : Application
 
             var activationWait = ThreadPool.RegisterWaitForSingleObject(activation,
                 (_, _) => Dispatcher.UIThread.Post(ShowWindow), null, Timeout.Infinite, executeOnlyOnce: false);
-            var tray = TrayIcon.GetIcons(this)![0];
             tray.Command = new RelayCommand(ShowWindow);
-            tray.Menu!.Items.OfType<NativeMenuItem>().First().Command = tray.Command;
-            tray.Menu.Items.OfType<NativeMenuItem>().ElementAt(1).Command = model.StopPlaybackCommand;
+            tray.Menu.Items.OfType<NativeMenuItem>().First().Command = tray.Command;
+            trayToggle.Command = model.TogglePlaybackCommand;
             tray.Menu.Items.OfType<NativeMenuItem>().Last().Command = new AsyncRelayCommand(QuitAsync);
 
             async Task QuitAsync()
@@ -223,7 +231,7 @@ internal sealed partial class App(EventWaitHandle activation) : Application
                     }
                     catch (Exception)
                     {
-                        model.SettingsWarning = "Automatic device discovery is unavailable. Use Refresh to update the list.";
+                        model.SettingsWarning = "Sonicast can't watch for device changes on this PC. Restart Sonicast to update the device list.";
                     }
 
                     model.RefreshCommand.Execute(null);

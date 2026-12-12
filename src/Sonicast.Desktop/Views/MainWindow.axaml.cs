@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using Sonicast.Desktop.Settings;
+using Sonicast.Desktop.ViewModels;
 
 namespace Sonicast.Desktop.Views;
 
@@ -8,6 +10,7 @@ internal sealed partial class MainWindow : Window
 {
     private WindowPlacement _placement = new();
     private bool _opened;
+    private long _sourcesRefreshedAt;
 
     public MainWindow()
     {
@@ -16,10 +19,31 @@ internal sealed partial class MainWindow : Window
         {
             _opened = true;
             TrackPlacement();
-            Navigation.Focus();
+            SourcePicker.Focus();
+        };
+        Scrim.PointerPressed += (_, _) => Model?.CloseSettingsCommand.Execute(null);
+        // Application lists change without notifications; refresh them when the person reaches for the picker.
+        SourcePicker.PointerEntered += (_, _) => RefreshSources();
+        SourcePicker.GotFocus += (_, _) => RefreshSources();
+        DataContextChanged += (_, _) =>
+        {
+            if (Model is { } model)
+            {
+                model.PropertyChanged += (_, args) =>
+                {
+                    if (args.PropertyName == nameof(MainViewModel.SettingsOpen))
+                    {
+                        Dispatcher.UIThread.Post(() => (model.SettingsOpen ? CloseSheet : (Control)SourcePicker).Focus());
+                    }
+                };
+            }
         };
         PositionChanged += (_, _) => TrackPlacement();
-        SizeChanged += (_, _) => TrackPlacement();
+        SizeChanged += (_, args) =>
+        {
+            Classes.Set("narrow", args.NewSize.Width < 620);
+            TrackPlacement();
+        };
         PropertyChanged += (_, args) =>
         {
             if (args.Property == WindowStateProperty)
@@ -31,6 +55,18 @@ internal sealed partial class MainWindow : Window
 
     public event Action? PlacementChanged;
     public void SampleMeter() => Meter.Sample();
+
+    private MainViewModel? Model => DataContext as MainViewModel;
+
+    private void RefreshSources()
+    {
+        var now = Environment.TickCount64;
+        if (now - _sourcesRefreshedAt > 4000 && !SourcePicker.IsDropDownOpen)
+        {
+            _sourcesRefreshedAt = now;
+            Model?.RefreshSourcesIfIdle();
+        }
+    }
 
     public void RestorePlacement(WindowPlacement placement)
     {

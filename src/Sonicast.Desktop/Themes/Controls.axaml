@@ -1,0 +1,587 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    Sonicast control themes. Every interactive control shares one state language:
+    hover lifts the surface one step, press sinks it, keyboard focus draws a 2 px signal ring,
+    and disabled controls fade to 45 %. Transitions stay under 160 ms and only animate brushes,
+    opacity and transforms so they run on the compositor.
+  -->
+
+  <!-- Button: quiet surface button. Variants: primary, ghost, icon, link. -->
+  <ControlTheme x:Key="{x:Type Button}" TargetType="Button">
+    <Setter Property="Background" Value="{DynamicResource Well}" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="14,0" />
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <Border Name="Ring" CornerRadius="{TemplateBinding CornerRadius}" Margin="-3"
+                  BorderBrush="{DynamicResource Focus}" BorderThickness="2" Opacity="0" />
+          <ContentPresenter Name="PART_ContentPresenter"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Padding="{TemplateBinding Padding}"
+                            Foreground="{TemplateBinding Foreground}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                            RenderTransformOrigin="50%,50%">
+            <ContentPresenter.Transitions>
+              <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.12" />
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.1" />
+              </Transitions>
+            </ContentPresenter.Transitions>
+          </ContentPresenter>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource LineStrong}" />
+    </Style>
+    <Style Selector="^:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="RenderTransform" Value="scale(0.97)" />
+    </Style>
+    <Style Selector="^:focus-visible /template/ Border#Ring">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.45" />
+      <Setter Property="Cursor" Value="Arrow" />
+    </Style>
+
+    <Style Selector="^.primary">
+      <Setter Property="Background" Value="{DynamicResource Signal}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnSignal}" />
+    </Style>
+    <Style Selector="^.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SignalHover}" />
+    </Style>
+
+    <Style Selector="^.ghost">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource InkSoft}" />
+    </Style>
+    <Style Selector="^.ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Well}" />
+    </Style>
+
+    <Style Selector="^.icon">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource InkSoft}" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Width" Value="34" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="17" />
+    </Style>
+    <Style Selector="^.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Well}" />
+    </Style>
+    <Style Selector="^.icon:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+  </ControlTheme>
+
+  <!-- The cast button: one large round control that owns the whole session. -->
+  <ControlTheme x:Key="CastButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Setter Property="Width" Value="56" />
+    <Setter Property="Height" Value="56" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="28" />
+    <Setter Property="Background" Value="{DynamicResource Signal}" />
+    <Setter Property="Foreground" Value="{DynamicResource OnSignal}" />
+    <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SignalHover}" />
+    </Style>
+    <Style Selector="^:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SignalPressed}" />
+      <Setter Property="RenderTransform" Value="scale(0.94)" />
+    </Style>
+    <Style Selector="^.active">
+      <Setter Property="Background" Value="{DynamicResource Ink}" />
+      <Setter Property="Foreground" Value="{DynamicResource Canvas}" />
+    </Style>
+    <Style Selector="^.active:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource InkSoft}" />
+    </Style>
+  </ControlTheme>
+
+  <!--
+    Device switch: a command button drawn as a switch, so connecting goes through the routing command
+    and the visual always reflects the live route rather than a local toggle state.
+  -->
+  <ControlTheme x:Key="DeviceSwitch" TargetType="Button">
+    <Setter Property="Background" Value="{DynamicResource Well}" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Setter Property="Width" Value="44" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <Border Name="Ring" CornerRadius="16" Margin="-3" BorderBrush="{DynamicResource Focus}" BorderThickness="2" Opacity="0" />
+          <Border Name="Track" CornerRadius="13" Background="{TemplateBinding Background}">
+            <Border.Transitions>
+              <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.15" />
+              </Transitions>
+            </Border.Transitions>
+          </Border>
+          <Border Name="Knob" Width="20" Height="20" CornerRadius="10" HorizontalAlignment="Left" Margin="3,0"
+                  Background="{DynamicResource Surface}" BoxShadow="{DynamicResource KnobShadow}">
+            <Border.Transitions>
+              <Transitions>
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
+              </Transitions>
+            </Border.Transitions>
+          </Border>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#Track">
+      <Setter Property="Background" Value="{DynamicResource LineStrong}" />
+    </Style>
+    <Style Selector="^:focus-visible /template/ Border#Ring">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="^.on /template/ Border#Track">
+      <Setter Property="Background" Value="{DynamicResource Signal}" />
+    </Style>
+    <Style Selector="^.on:pointerover /template/ Border#Track">
+      <Setter Property="Background" Value="{DynamicResource SignalHover}" />
+    </Style>
+    <Style Selector="^.on /template/ Border#Knob">
+      <Setter Property="RenderTransform" Value="translateX(18px)" />
+      <Setter Property="Background" Value="#FFFFFF" />
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.4" />
+      <Setter Property="Cursor" Value="Arrow" />
+    </Style>
+  </ControlTheme>
+
+  <!-- CheckBox: rounded box with a drawn check. Class "switch" turns it into an on/off switch. -->
+  <ControlTheme x:Key="{x:Type CheckBox}" TargetType="CheckBox">
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid ColumnDefinitions="Auto,*" Background="Transparent" MinHeight="30">
+          <Panel VerticalAlignment="Center">
+            <Border Name="Ring" CornerRadius="8" Margin="-3" BorderBrush="{DynamicResource Focus}" BorderThickness="2" Opacity="0" />
+            <Border Name="Box" Width="20" Height="20" CornerRadius="6" BorderThickness="1.5"
+                    BorderBrush="{DynamicResource LineStrong}" Background="Transparent">
+              <Border.Transitions>
+                <Transitions>
+                  <BrushTransition Property="Background" Duration="0:0:0.12" />
+                  <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
+                </Transitions>
+              </Border.Transitions>
+              <Path Name="Check" Data="{StaticResource Icon.Check}" Stroke="{DynamicResource OnSignal}" StrokeThickness="2.2"
+                    StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" Width="11" Height="11" Opacity="0" />
+            </Border>
+          </Panel>
+          <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Margin="11,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap"
+                            IsVisible="{TemplateBinding Content, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#Box">
+      <Setter Property="BorderBrush" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="^:checked /template/ Border#Box">
+      <Setter Property="Background" Value="{DynamicResource Signal}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Signal}" />
+    </Style>
+    <Style Selector="^:checked /template/ Path#Check">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="^:focus-visible /template/ Border#Ring">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+
+    <Style Selector="^.switch">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid ColumnDefinitions="*,Auto" Background="Transparent" MinHeight="36">
+            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                              VerticalAlignment="Center" Margin="0,0,16,0" TextWrapping="Wrap" />
+            <Panel Grid.Column="1" Width="40" Height="24" VerticalAlignment="Center">
+              <Border Name="Ring" CornerRadius="15" Margin="-3" BorderBrush="{DynamicResource Focus}" BorderThickness="2" Opacity="0" />
+              <Border Name="Track" CornerRadius="12" Background="{DynamicResource Well}">
+                <Border.Transitions>
+                  <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.15" />
+                  </Transitions>
+                </Border.Transitions>
+              </Border>
+              <Border Name="Knob" Width="18" Height="18" CornerRadius="9" HorizontalAlignment="Left" Margin="3,0"
+                      Background="{DynamicResource Surface}" BoxShadow="{DynamicResource KnobShadow}">
+                <Border.Transitions>
+                  <Transitions>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
+                  </Transitions>
+                </Border.Transitions>
+              </Border>
+            </Panel>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="^.switch:pointerover /template/ Border#Track">
+      <Setter Property="Background" Value="{DynamicResource LineStrong}" />
+    </Style>
+    <Style Selector="^.switch:checked /template/ Border#Track">
+      <Setter Property="Background" Value="{DynamicResource Signal}" />
+    </Style>
+    <Style Selector="^.switch:checked /template/ Border#Knob">
+      <Setter Property="RenderTransform" Value="translateX(16px)" />
+      <Setter Property="Background" Value="#FFFFFF" />
+    </Style>
+  </ControlTheme>
+
+  <!-- Slider: 4 px track, signal fill, a knob that grows slightly while hovered or dragged. -->
+  <ControlTheme x:Key="SliderFill" TargetType="RepeatButton">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="Transparent">
+          <Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}" VerticalAlignment="Center" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <ControlTheme x:Key="SliderKnob" TargetType="Thumb">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel Width="20" Height="20" Background="Transparent">
+          <Ellipse Name="Halo" Width="20" Height="20" Fill="{DynamicResource SignalGlow}" Opacity="0">
+            <Ellipse.Transitions>
+              <Transitions>
+                <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
+              </Transitions>
+            </Ellipse.Transitions>
+          </Ellipse>
+          <Border Name="Dot" Width="14" Height="14" CornerRadius="7" Background="#FFFFFF"
+                  BorderBrush="{TemplateBinding Background}" BorderThickness="3" BoxShadow="{DynamicResource KnobShadow}"
+                  RenderTransformOrigin="50%,50%">
+            <Border.Transitions>
+              <Transitions>
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" />
+              </Transitions>
+            </Border.Transitions>
+          </Border>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#Dot">
+      <Setter Property="RenderTransform" Value="scale(1.15)" />
+    </Style>
+    <Style Selector="^:pressed /template/ Ellipse#Halo">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type Slider}" TargetType="Slider">
+    <Setter Property="Foreground" Value="{DynamicResource Signal}" />
+    <Setter Property="Background" Value="{DynamicResource Well}" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <Border Name="Ring" CornerRadius="8" Margin="-4,0" BorderBrush="{DynamicResource Focus}" BorderThickness="2" Opacity="0" />
+          <Track Name="PART_Track" Orientation="Horizontal" IsDirectionReversed="{TemplateBinding IsDirectionReversed}"
+                 Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                 Value="{TemplateBinding Value, Mode=TwoWay}">
+            <Track.DecreaseButton>
+              <RepeatButton Name="PART_DecreaseButton" Theme="{StaticResource SliderFill}" Background="{TemplateBinding Foreground}" />
+            </Track.DecreaseButton>
+            <Track.IncreaseButton>
+              <RepeatButton Name="PART_IncreaseButton" Theme="{StaticResource SliderFill}" Background="{TemplateBinding Background}" />
+            </Track.IncreaseButton>
+            <Thumb Name="thumb" Theme="{StaticResource SliderKnob}" Background="{TemplateBinding Foreground}" />
+          </Track>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:focus-visible /template/ Border#Ring">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+    <Style Selector="^.quiet">
+      <Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+  </ControlTheme>
+
+  <!-- ComboBox: a pill with the selection, a chevron that turns, and a floating list. -->
+  <ControlTheme x:Key="{x:Type ComboBoxItem}" TargetType="ComboBoxItem">
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Padding" Value="10,8" />
+    <Setter Property="Margin" Value="4,1" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid ColumnDefinitions="*,Auto" Background="{TemplateBinding Background}">
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}" Padding="{TemplateBinding Padding}"
+                            VerticalAlignment="Center" />
+          <Path Name="Tick" Grid.Column="1" Data="{StaticResource Icon.Check}" Stroke="{DynamicResource SignalText}"
+                StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" Width="11" Height="11"
+                Margin="0,0,10,0" IsVisible="False" />
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^ /template/ Grid">
+      <Setter Property="ClipToBounds" Value="False" />
+    </Style>
+    <Style Selector="^:pointerover">
+      <Setter Property="Background" Value="{DynamicResource Well}" />
+    </Style>
+    <Style Selector="^:selected /template/ Path#Tick">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="^:selected">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="^:focus-visible">
+      <Setter Property="Background" Value="{DynamicResource Well}" />
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type ComboBox}" TargetType="ComboBox">
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Setter Property="Background" Value="{DynamicResource Well}" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="14,0,8,0" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="MaxDropDownHeight" Value="320" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <Border Name="Ring" CornerRadius="13" Margin="-3" BorderBrush="{DynamicResource Focus}" BorderThickness="2" Opacity="0" />
+          <Border Name="Background" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+            <Border.Transitions>
+              <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.12" />
+              </Transitions>
+            </Border.Transitions>
+          </Border>
+          <Grid ColumnDefinitions="*,32" Margin="{TemplateBinding Padding}">
+            <TextBlock Name="Placeholder" Text="{TemplateBinding PlaceholderText}" Foreground="{DynamicResource Muted}"
+                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       IsVisible="{TemplateBinding SelectionBoxItem, Converter={x:Static ObjectConverters.IsNull}}" />
+            <ContentControl Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding ItemTemplate}"
+                            VerticalAlignment="Center" HorizontalContentAlignment="Stretch" />
+            <Path Name="Chevron" Grid.Column="1" Data="{StaticResource Icon.Chevron}" Stroke="{DynamicResource Muted}"
+                  StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" Width="11" Height="7"
+                  HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="50%,50%">
+              <Path.Transitions>
+                <Transitions>
+                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" />
+                </Transitions>
+              </Path.Transitions>
+            </Path>
+          </Grid>
+          <Popup Name="PART_Popup" WindowManagerAddShadowHint="False"
+                 IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
+                 MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
+                 MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                 PlacementTarget="Background" Placement="BottomEdgeAlignedLeft" VerticalOffset="6"
+                 IsLightDismissEnabled="True" InheritsTransform="True">
+            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                    CornerRadius="12" Padding="0,4" Margin="8,0,8,16" BoxShadow="{DynamicResource PopupShadow}">
+              <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+              </ScrollViewer>
+            </Border>
+          </Popup>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#Background">
+      <Setter Property="Background" Value="{DynamicResource LineStrong}" />
+    </Style>
+    <Style Selector="^:dropdownopen /template/ Path#Chevron">
+      <Setter Property="RenderTransform" Value="rotate(180deg)" />
+    </Style>
+    <Style Selector="^:focus-visible /template/ Border#Ring">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+      <Setter Property="Cursor" Value="Arrow" />
+    </Style>
+    <!-- The hero source picker: no well, large type. -->
+    <Style Selector="^.hero">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="0,0,0,0" />
+      <Setter Property="FontFamily" Value="{DynamicResource DisplayFont}" />
+      <Setter Property="FontSize" Value="26" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="^.hero:pointerover /template/ Border#Background">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="^.hero:pointerover /template/ Path#Chevron">
+      <Setter Property="Stroke" Value="{DynamicResource Signal}" />
+    </Style>
+    <Style Selector="^.hero /template/ ItemsPresenter">
+      <Setter Property="TextElement.FontSize" Value="14" />
+      <Setter Property="TextElement.FontWeight" Value="Normal" />
+      <Setter Property="TextElement.FontFamily" Value="{DynamicResource UiFont}" />
+    </Style>
+  </ControlTheme>
+
+  <!-- Segmented control built from radio buttons. -->
+  <ControlTheme x:Key="Segment" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{DynamicResource InkSoft}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <Border Name="Ring" CornerRadius="9" Margin="-1" BorderBrush="{DynamicResource Focus}" BorderThickness="2" Opacity="0" />
+          <ContentPresenter Name="PART_ContentPresenter" Background="{TemplateBinding Background}" CornerRadius="7"
+                            Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Padding="{TemplateBinding Padding}" Foreground="{TemplateBinding Foreground}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="Center">
+            <ContentPresenter.Transitions>
+              <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.14" />
+              </Transitions>
+            </ContentPresenter.Transitions>
+          </ContentPresenter>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="^:checked">
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+      <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    </Style>
+    <Style Selector="^:focus-visible /template/ Border#Ring">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.45" />
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type ToolTip}" TargetType="ToolTip">
+    <Setter Property="Foreground" Value="{DynamicResource Canvas}" />
+    <Setter Property="Background" Value="{DynamicResource Ink}" />
+    <Setter Property="Padding" Value="10,6" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="MaxWidth" Value="300" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}" Margin="4,4,4,10"
+                BoxShadow="{DynamicResource PopupShadow}">
+          <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            TextWrapping="Wrap" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <!-- Expander: a full-width disclosure row with a turning chevron. -->
+  <ControlTheme x:Key="DisclosureHeader" TargetType="ToggleButton">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{x:Null}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <Border Name="Ring" CornerRadius="10" BorderBrush="{DynamicResource Focus}" BorderThickness="2" Opacity="0" />
+          <Border Name="Surface" Background="{TemplateBinding Background}" CornerRadius="10" Padding="12,10">
+            <Grid ColumnDefinitions="*,Auto">
+              <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                VerticalAlignment="Center" />
+              <Path Name="Chevron" Grid.Column="1" Data="{StaticResource Icon.Chevron}" Stroke="{DynamicResource Muted}"
+                    StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" Width="11" Height="7"
+                    VerticalAlignment="Center" RenderTransformOrigin="50%,50%">
+                <Path.Transitions>
+                  <Transitions>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" />
+                  </Transitions>
+                </Path.Transitions>
+              </Path>
+            </Grid>
+          </Border>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#Surface">
+      <Setter Property="Background" Value="{DynamicResource Well}" />
+    </Style>
+    <Style Selector="^:checked /template/ Path#Chevron">
+      <Setter Property="RenderTransform" Value="rotate(180deg)" />
+    </Style>
+    <Style Selector="^:focus-visible /template/ Border#Ring">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type Expander}" TargetType="Expander">
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <StackPanel>
+          <ToggleButton Name="ExpanderHeader" Theme="{StaticResource DisclosureHeader}"
+                        IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}"
+                        Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
+                        AutomationProperties.Name="{TemplateBinding AutomationProperties.Name}" />
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}" IsVisible="{TemplateBinding IsExpanded}"
+                            Padding="{TemplateBinding Padding}" HorizontalContentAlignment="Stretch" />
+        </StackPanel>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+</ResourceDictionary>

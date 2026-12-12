@@ -22,6 +22,9 @@ public sealed class WindowsAudioBackend
     /// <summary>Subscribes to render endpoint changes. The caller owns the subscription.</summary>
     public IEndpointEvents WatchEndpoints() => new WasapiEndpointEvents();
 
+    /// <summary>Opens an active endpoint's system volume control, or returns null. The caller owns the result.</summary>
+    public IEndpointVolume? OpenEndpointVolume(string endpointId) => WasapiEndpointVolume.TryOpen(endpointId);
+
     /// <summary>Reads the native playback endpoints. A failed query must leave the current mute state intact.</summary>
     public bool TryGetNativeRenderEndpointIds(out IReadOnlyList<string> ids) =>
         WasapiEndpointCatalog.TryGetNativeRenderEndpointIds(out ids);

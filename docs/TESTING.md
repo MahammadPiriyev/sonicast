@@ -17,7 +17,7 @@
 | Unit | Broadcast ring, channel mapping, routing/feedback rules (R1–R5, R8), endpoint model | xUnit v3 | Local + CI |
 | Integration | Engine with fake capture and fake sinks, N = 1…64 (no MMCSS registration) | xUnit v3 | Local + CI |
 | Windows unit and integration | CLI parsing and endpoint resolution, backend policy and format helpers | xUnit v3 | Windows local + CI |
-| Desktop unit and integration | ViewModel, settings, engine ownership, gain and metering with in-memory outputs | xUnit v3 | Windows local + CI |
+| Desktop unit and integration | ViewModel, settings, engine ownership, gain, metering and endpoint volume sync with in-memory outputs and fake volume controls | xUnit v3 | Windows local + CI |
 | Device | WASAPI enumeration, loopback capture and render setup without starting playback | Windows xUnit `[Trait("Category","Hardware")]` | Windows local |
 | Manual hardware | Audibility, sync, BT/USB/AUX behaviour, hot-plug, sleep/resume | Matrix below | Manual |
 | Soak / scalability | Long runs; CPU and memory per endpoint count | `dotnet-counters`, ETW/WPA, PoC `--stats` | Local |
@@ -297,7 +297,7 @@ dotnet $cli start --source tone --targets $a $b --amplitude 0.03 --duration 10 -
 
 Run the standard solution commands first. Desktop lifecycle tests use synthetic capture and in-memory render sinks for dynamic attachment, notification-driven catalog changes, invalidation, retry budgets, source replacement, suspend/resume, native protection and resource retirement.
 
-For physical checks, apply HW-SAFE-00 first and ask the maintainer to perform each physical intervention. Select available managed outputs in the desktop Overview or Devices page. Use the existing Windows default as the native path and avoid deliberate system routing changes unless separately authorized. Keep start and stop times, endpoint counts, route-state transitions and audible observations. Keep personal device names and endpoint IDs out of committed results.
+For physical checks, apply HW-SAFE-00 first and ask the maintainer to perform each physical intervention. Switch on available managed outputs in the desktop device list. Use the existing Windows default as the native path and avoid deliberate system routing changes unless separately authorized. Keep start and stop times, endpoint counts, route-state transitions and audible observations. Keep personal device names and endpoint IDs out of committed results.
 
 | Check | Procedure | Result to record |
 |---|---|---|

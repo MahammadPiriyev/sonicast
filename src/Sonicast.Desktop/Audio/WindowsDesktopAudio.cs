@@ -18,6 +18,7 @@ internal interface IDesktopAudio
     AudioInventory Discover();
     IReadOnlyList<EndpointInfo> DiscoverOutputs() => Discover().Outputs;
     IEndpointEvents? WatchEndpoints() => null;
+    IEndpointVolume? OpenVolume(string endpointId) => null;
     void Play(PlaybackRequest request, PlaybackRun run);
 }
 
@@ -29,6 +30,7 @@ internal sealed class WindowsDesktopAudio(CalibrationStore profiles) : IDesktopA
 
     public IReadOnlyList<EndpointInfo> DiscoverOutputs() => _backend.Endpoints.GetRenderEndpoints(includeInactive: true);
     public IEndpointEvents WatchEndpoints() => _backend.WatchEndpoints();
+    public IEndpointVolume? OpenVolume(string endpointId) => _backend.OpenEndpointVolume(endpointId);
 
     public void Play(PlaybackRequest request, PlaybackRun run)
     {

@@ -33,7 +33,8 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
     private EngineSnapshot? _snapshot;
     private bool _captureSupported;
 
-    [ObservableProperty] private int _page;
+    [ObservableProperty] private bool _settingsOpen;
+    [ObservableProperty] private bool _advancedOpen;
     [ObservableProperty] private bool _loading;
     [ObservableProperty] private bool _starting;
     [ObservableProperty] private bool _running;
@@ -49,6 +50,7 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private ApplicationSource? _source = ApplicationSource.SystemAudio;
     [ObservableProperty] private IReadOnlyList<OutputRow> _devices = [];
     [ObservableProperty] private IReadOnlyList<OutputRow> _outputs = [];
+    [ObservableProperty] private IReadOnlyList<OutputRow> _visibleDevices = [];
     [ObservableProperty] private IReadOnlyList<DiagnosticRow> _diagnostics = [];
     [ObservableProperty] private IReadOnlyList<string> _profileNames = [];
     [ObservableProperty] private string? _activeProfile;
@@ -94,17 +96,14 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
     ];
     public Appearance[] Appearances { get; } = Enum.GetValues<Appearance>();
     public string Version => $"Version {typeof(MainViewModel).Assembly.GetName().Version?.ToString(3)}";
-    public bool ShowOverview => Page == 0;
-    public bool ShowSynchronization => Page == 1;
-    public bool ShowDevices => Page == 2;
-    public bool ShowDiagnostics => Page == 3;
-    public bool ShowSettings => Page == 4;
     public bool CanConfigure => !Loading && !Starting && !Running && !Stopping && !ProfileBusy && !Closing;
     public bool CanRefresh => !Loading && !Starting && !Stopping && !Closing;
     public bool CanCalibrate => CanConfigure && Synchronize;
     public bool HasDevices => Devices.Count > 0;
     public bool HasNoDevices => !Loading && !HasDevices;
     public bool HasNoOutputs => !Loading && Outputs.Count == 0;
+    public bool HasNoVisibleDevices => !Loading && VisibleDevices.Count == 0;
+    public bool ShowDeviceHint => !Loading && VisibleDevices.Count > 0 && Outputs.Count == 0;
     public bool HasNoDiagnostics => Diagnostics.Count == 0;
     public bool CanTune => CanConfigure && Synchronize;
     public bool ShowVideoOffset => Mode.Mode == SyncMode.VideoSync && Synchronize;
@@ -113,9 +112,45 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool HasNotice => !string.IsNullOrWhiteSpace(SessionNotice);
     public bool HasProfileStatus => !string.IsNullOrWhiteSpace(ProfileStatus);
     public string Status => Closing ? "Quitting" : Stopping ? "Stopping" :
-        Starting ? "Starting" : Waiting ? "Waiting for outputs" : Running ? "Playing" : "Ready";
+        Starting ? "Starting" : Waiting ? "Waiting for devices" : Running ? "Casting" : "Ready";
     public bool Playing => Running && !Waiting;
+    public bool Active => Running || Starting;
+    public bool Transitioning => Starting || Stopping || Waiting;
     public string StartStopLabel => Stopping || Running ? "Stop" : Starting ? "Cancel" : "Start";
+    public int CastingCount => Devices.Count(output => output.Connected);
+    public string Headline => Closing ? "Quitting" : Stopping ? "Stopping…" : Starting ? "Starting…" :
+        Waiting ? "Waiting for your devices" : Running ? CastingCount switch
+        {
+            0 => "Connecting…",
+            1 => "Casting to 1 device",
+            var count => $"Casting to {count} devices",
+        } : "Ready to cast";
+    public string StatusDetail
+    {
+        get
+        {
+            if (Running || Starting)
+            {
+                return Waiting ? "Sound continues when a selected device comes back." :
+                    $"{Source?.Label ?? "Audio"} plays on every device you switch on.";
+            }
+
+            var remembered = Devices.Where(output => output.Selected && !output.IsProtected).ToArray();
+            if (remembered.Length > 0 && remembered.All(output => !output.Present))
+            {
+                return remembered.Length == 1 ? $"Start waits for {remembered[0].Name} to connect." :
+                    "Start waits for your devices to connect.";
+            }
+
+            return remembered.Select(output => output.Name).ToArray() switch
+            {
+                [] => "Switch on a device to start listening.",
+                [var only] => $"Start plays on {only}.",
+                [var first, var second] => $"Start plays on {first} and {second}.",
+                var names => $"Start plays on {names[0]} and {names.Length - 1} more.",
+            };
+        }
+    }
     public string ConnectedSummary => $"{Devices.Count(output => output.Connected)} connected";
     public string LevelText => Peak > 0.0001 ? $"{20 * Math.Log10(Peak):0} dBFS" : "−∞ dBFS";
     public string SynchronizationStatus => !Running ? "No active session" :
@@ -144,7 +179,7 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
 
             _captureSupported = inventory.CaptureSupported;
             Sources = inventory.Sources;
-            Source = Sources.Contains(selectedSource) ? selectedSource : ApplicationSource.SystemAudio;
+            Source = Sources.FirstOrDefault(source => source == selectedSource) ?? ApplicationSource.SystemAudio;
             if (_run is { } run)
             {
                 run.Post(new SessionEvent(SessionEventKind.Endpoint));
@@ -155,7 +190,7 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
             }
             if (!_captureSupported)
             {
-                Error = "System and application capture require Windows build 20348 or later.";
+                Error = "Sonicast needs Windows 10 build 20348 or later to capture audio.";
             }
 
             try
@@ -172,7 +207,7 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception exception)
         {
-            Error = $"Audio devices could not be refreshed. {exception.Message}";
+            Error = $"Sonicast couldn't read your audio devices. {exception.Message}";
         }
         finally
         {
@@ -385,7 +420,7 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception exception)
         {
-            Error = $"Audio devices could not be refreshed. {exception.Message}";
+            Error = $"Sonicast couldn't read your audio devices. {exception.Message}";
         }
     }
 
@@ -420,6 +455,19 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         foreach (var removed in old.Values)
         {
             removed.PropertyChanged -= OutputChanged;
+            removed.Dispose();
+        }
+
+        foreach (var row in rows)
+        {
+            if (!row.Present)
+            {
+                row.ReleaseVolume();
+            }
+            else if (!row.HasVolumeControl)
+            {
+                row.AttachVolume(TryOpenVolume(row.Endpoint.Id));
+            }
         }
 
         Devices = rows;
@@ -443,10 +491,44 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private IEndpointVolume? TryOpenVolume(string id)
+    {
+        try
+        {
+            return _audio.OpenVolume(id);
+        }
+        catch (Exception exception) when (exception is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            // Windows does not expose a volume control for this endpoint; the row shows the Sonicast level instead.
+            return null;
+        }
+    }
+
+    /// <summary>Samples per-device playback peaks for the live meters. UI thread only.</summary>
+    public void SampleLevels()
+    {
+        foreach (var row in VisibleDevices)
+        {
+            if (row.Live || row.Level > 0)
+            {
+                row.SampleLevel();
+            }
+        }
+    }
+
+    public void RefreshSourcesIfIdle()
+    {
+        if (_run is null && RefreshCommand.CanExecute(null))
+        {
+            RefreshCommand.Execute(null);
+        }
+    }
+
     private void RefreshOutputLists()
     {
         var calibrationId = CalibrationOutput?.Endpoint.Id;
         Outputs = Devices.Where(row => row.Eligible || row.Requested || row.Selected).ToArray();
+        VisibleDevices = Devices.Where(row => row.Present || row.Requested || row.Selected).ToArray();
         CalibrationOutput = Outputs.FirstOrDefault(row => row.Eligible && row.Endpoint.Id == calibrationId)
             ?? Outputs.FirstOrDefault(row => row.Eligible && row.Selected) ?? Outputs.FirstOrDefault(row => row.Eligible);
     }
@@ -482,11 +564,16 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         foreach (var row in Devices)
         {
             row.PropertyChanged -= OutputChanged;
+            row.Dispose();
         }
     }
 
     [RelayCommand]
-    private void OpenCalibration() => Page = 1;
+    private void ToggleSettings() => SettingsOpen = !SettingsOpen;
+
+    [RelayCommand]
+    private void CloseSettings() => SettingsOpen = false;
+
 
     [RelayCommand(CanExecute = nameof(CanClearProfile))]
     private void ClearProfile() => ActiveProfile = null;
@@ -624,6 +711,9 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         }
 
         OnPropertyChanged(nameof(ConnectedSummary));
+        OnPropertyChanged(nameof(CastingCount));
+        OnPropertyChanged(nameof(Headline));
+        OnPropertyChanged(nameof(StatusDetail));
         ChangeRouteCommand.NotifyCanExecuteChanged();
         RetryRouteCommand.NotifyCanExecuteChanged();
     }
@@ -645,6 +735,7 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         if (args.PropertyName == nameof(OutputRow.Selected))
         {
             TogglePlaybackCommand.NotifyCanExecuteChanged();
+            OnPropertyChanged(nameof(StatusDetail));
         }
         else if (_desired.ContainsKey(id))
         {
@@ -663,6 +754,12 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasNoDevices));
         OnPropertyChanged(nameof(HasNoOutputs));
         OnPropertyChanged(nameof(Status));
+        OnPropertyChanged(nameof(Headline));
+        OnPropertyChanged(nameof(StatusDetail));
+        OnPropertyChanged(nameof(Active));
+        OnPropertyChanged(nameof(Transitioning));
+        OnPropertyChanged(nameof(HasNoVisibleDevices));
+        OnPropertyChanged(nameof(ShowDeviceHint));
         OnPropertyChanged(nameof(StartStopLabel));
         OnPropertyChanged(nameof(SynchronizationStatus));
         TogglePlaybackCommand.NotifyCanExecuteChanged();
@@ -683,14 +780,7 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         RemoveProfileEntryCommand.NotifyCanExecuteChanged();
     }
 
-    partial void OnPageChanged(int value)
-    {
-        OnPropertyChanged(nameof(ShowOverview));
-        OnPropertyChanged(nameof(ShowSynchronization));
-        OnPropertyChanged(nameof(ShowDevices));
-        OnPropertyChanged(nameof(ShowDiagnostics));
-        OnPropertyChanged(nameof(ShowSettings));
-    }
+    partial void OnVisibleDevicesChanged(IReadOnlyList<OutputRow> value) => UpdateAvailability();
 
     partial void OnLoadingChanged(bool value) => UpdateAvailability();
     partial void OnStartingChanged(bool value) => UpdateAvailability();
@@ -715,7 +805,37 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnDevicesChanged(IReadOnlyList<OutputRow> value) => UpdateAvailability();
     partial void OnOutputsChanged(IReadOnlyList<OutputRow> value) => UpdateAvailability();
     partial void OnPeakChanged(double value) => OnPropertyChanged(nameof(LevelText));
-    partial void OnAppearanceChanged(Appearance value) => PreferencesChanged?.Invoke();
+    partial void OnAppearanceChanged(Appearance value)
+    {
+        OnPropertyChanged(nameof(IsSystemAppearance));
+        OnPropertyChanged(nameof(IsLightAppearance));
+        OnPropertyChanged(nameof(IsDarkAppearance));
+        PreferencesChanged?.Invoke();
+    }
+
+    // Segmented controls bind each option two-way, so mouse, arrow keys and assistive technology all select the same way.
+    public bool IsSystemAppearance { get => Appearance == Appearance.System; set => ChooseAppearance(value, Appearance.System); }
+    public bool IsLightAppearance { get => Appearance == Appearance.Light; set => ChooseAppearance(value, Appearance.Light); }
+    public bool IsDarkAppearance { get => Appearance == Appearance.Dark; set => ChooseAppearance(value, Appearance.Dark); }
+    public bool IsLowLatencyMode { get => Mode.Mode == SyncMode.LowLatency; set => ChooseMode(value, SyncMode.LowLatency); }
+    public bool IsSynchronizedMode { get => Mode.Mode == SyncMode.Synchronized; set => ChooseMode(value, SyncMode.Synchronized); }
+    public bool IsVideoMode { get => Mode.Mode == SyncMode.VideoSync; set => ChooseMode(value, SyncMode.VideoSync); }
+
+    private void ChooseAppearance(bool chosen, Appearance appearance)
+    {
+        if (chosen)
+        {
+            Appearance = appearance;
+        }
+    }
+
+    private void ChooseMode(bool chosen, SyncMode mode)
+    {
+        if (chosen && CanTune)
+        {
+            Mode = Modes.Single(choice => choice.Mode == mode);
+        }
+    }
     partial void OnCloseToTrayChanged(bool value) => PreferencesChanged?.Invoke();
     partial void OnBufferMillisecondsChanged(double value) => PreferencesChanged?.Invoke();
     partial void OnActiveProfileChanged(string? value)
@@ -739,6 +859,9 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnModeChanged(ModeChoice value)
     {
         OnPropertyChanged(nameof(ShowVideoOffset));
+        OnPropertyChanged(nameof(IsLowLatencyMode));
+        OnPropertyChanged(nameof(IsSynchronizedMode));
+        OnPropertyChanged(nameof(IsVideoMode));
         PreferencesChanged?.Invoke();
     }
 

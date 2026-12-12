@@ -4,16 +4,20 @@ using Avalonia.Media;
 
 namespace Sonicast.Desktop.Views;
 
+/// <summary>
+/// The captured stream drawn as a scrolling row of rounded bars. Only <see cref="Sample"/> advances it, so it costs
+/// nothing while playback is stopped or the window is hidden.
+/// </summary>
 internal sealed class SignalMeter : Control
 {
     public static readonly StyledProperty<double> LevelProperty = AvaloniaProperty.Register<SignalMeter, double>(nameof(Level));
     public static readonly StyledProperty<IBrush?> SignalBrushProperty = AvaloniaProperty.Register<SignalMeter, IBrush?>(nameof(SignalBrush));
     public static readonly StyledProperty<IBrush?> GridBrushProperty = AvaloniaProperty.Register<SignalMeter, IBrush?>(nameof(GridBrush));
     public static readonly StyledProperty<bool> ActiveProperty = AvaloniaProperty.Register<SignalMeter, bool>(nameof(Active));
-    private readonly double[] _history = new double[96];
+    private readonly double[] _history = new double[40];
     private int _cursor;
 
-    static SignalMeter() => AffectsRender<SignalMeter>(LevelProperty, SignalBrushProperty, GridBrushProperty, ActiveProperty);
+    static SignalMeter() => AffectsRender<SignalMeter>(SignalBrushProperty, GridBrushProperty, ActiveProperty);
 
     public double Level { get => GetValue(LevelProperty); set => SetValue(LevelProperty, value); }
     public IBrush? SignalBrush { get => GetValue(SignalBrushProperty); set => SetValue(SignalBrushProperty, value); }
@@ -24,7 +28,7 @@ internal sealed class SignalMeter : Control
     {
         if (Active)
         {
-            _history[_cursor] = Level <= 0.001 ? 0 : Math.Clamp(1 + 20 * Math.Log10(Level) / 60, 0, 1);
+            _history[_cursor] = Level <= 0.001 ? 0 : Math.Clamp(1 + 20 * Math.Log10(Level) / 54, 0, 1);
             _cursor = (_cursor + 1) % _history.Length;
             InvalidateVisual();
         }
@@ -43,20 +47,19 @@ internal sealed class SignalMeter : Control
     {
         base.Render(context);
         var middle = Bounds.Height / 2;
-        var grid = new Pen(GridBrush, 1);
-        for (var lane = 1; lane < 6; lane++)
-        {
-            var y = lane * Bounds.Height / 6;
-            context.DrawLine(grid, new Point(0, y), new Point(Bounds.Width, y));
-        }
-
         var spacing = Bounds.Width / _history.Length;
+        var width = Math.Max(2, spacing * 0.5);
         for (var index = 0; index < _history.Length; index++)
         {
             var level = _history[(_cursor + index) % _history.Length];
-            var bar = Math.Max(1, level * (Bounds.Height - 8));
-            context.DrawRectangle(level == 0 ? GridBrush : SignalBrush, null,
-                new Rect(index * spacing + spacing / 4, middle - bar / 2, Math.Max(1, spacing / 2), bar), 1, 1);
+            var bar = Math.Max(width, level * Bounds.Height);
+            // Older samples fade so the newest sound reads at the right edge, where the stream leaves.
+            var brush = level == 0 ? GridBrush : SignalBrush;
+            using (context.PushOpacity(level == 0 ? 1 : 0.35 + 0.65 * index / _history.Length))
+            {
+                context.DrawRectangle(brush, null,
+                    new Rect(index * spacing + (spacing - width) / 2, middle - bar / 2, width, bar), width / 2, width / 2);
+            }
         }
     }
 }

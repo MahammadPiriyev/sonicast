@@ -24,6 +24,12 @@ The UI publishes an immutable set of requested outputs, individual gains, master
 
 The desktop process has a separate named activation signal and single-instance mutex. `%LOCALAPPDATA%\Sonicast\desktop.json` stores desktop preferences and window placement with atomic replacement. Both hosts use the existing calibration profile format and directory, including its endpoint fingerprint and evidence checks.
 
+## Desktop interface and volume model
+
+The desktop window is a single screen: the source, the playback devices and one Start/Stop control with the master level. Synchronization, buffer, per-device trims, calibration profiles and diagnostics sit under Settings > Advanced. Control themes, design tokens and icons live in `src/Sonicast.Desktop/Themes`; the Fluent theme remains only as a fallback for text and number inputs.
+
+Three volume levels stay separate. The device slider is the Windows endpoint volume and mute, read and written through `IEndpointVolume` (IAudioEndpointVolume). Writes carry a per-instance event context, so their own notifications are ignored and only external changes (mixer, keyboard keys, hardware controls) update the row. Updates are marshalled to the UI thread under a guard that prevents writing them back. The Sonicast level per device and the master level are software gains applied by the render pipelines. When Windows exposes no endpoint volume, the row shows the Sonicast level instead of an invented value. Per-device meters read the endpoint peak meter (IAudioMeterInformation) on the existing 50 ms UI timer, only while a session runs and the window is visible. Volume controls are opened for present endpoints and released when an endpoint leaves the active state, its row is dropped or the window model is disposed.
+
 ## Device lifecycle
 
 An attachment opens a fresh render client, binds an independent ring cursor and admits its timing plan only if the existing ring budget can hold it. Existing readers adjust toward the new synchronization targets through the bounded rate controller. Detaching an output signals its thread and retires the client on the control thread after the render call has returned. The capture generation survives even when all selected outputs are temporarily absent. A protected Windows default is muted as soon as its ID is reported and its managed stream is retired. Newly opened streams start at zero gain until native roles are verified again.
