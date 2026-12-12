@@ -223,3 +223,7 @@ Managed Mode uses only documented APIs: the user routes the chosen applications 
 ## D-046 · 2026-12-12 · Accepted — A/V sync is an advisory offset
 
 Players compensate only for the latency of their own output. Sonicast cannot delay video, so in `video` mode it prints the presentation latency of the slowest managed endpoint for the user to apply in a player (mpv `--audio-delay`, negative value delays the video). Browser A/V correction would need a separate extension and is not built. [A/V research](research/AV-SYNC.md)
+
+## D-047 · 2026-12-12 · Accepted — Filter capture and render timelines before control
+
+The controller input is the filtered capture position at the de-jittered render request time, not the raw publication staircase at the render thread's wake time. Both timelines go through a second-order delay-locked loop over (frames, host time): 2 Hz at start, 0.1 Hz after 4 s, error limited to three times its running mean (at least 0.5 ms), restart on an error or observation gap above 40 ms (below the 50 ms freshness limit). The packet estimate remains the fallback before the loop settles. Generated sources are paced in fixed 10 ms blocks; on Windows with a high-resolution waitable timer, without changing the system timer resolution. Lock thresholds are unchanged. Measured cause and effect: [Phase 04](phases/PHASE-04.md#software-lock-on-real-devices-follow-up).

@@ -3,13 +3,13 @@
 _Last updated: 2026-12-12_
 
 ## Current phase
-**Phase 04 final — software complete and verified on Windows; physical audio and A/V validation pending.** See the [Phase 04 report](phases/PHASE-04.md).
+**Phase 04 final — software verified on Windows; first audible checks by ear on wired + Bluetooth; acoustic measurement, A/V and Managed Mode checks pending.** See the [Phase 04 report](phases/PHASE-04.md).
 
 | Area | Status |
 |---|---|
 | Implementation | Complete (modes, alignment, calibration, latency breakdown, limiter, app source, review fixes) |
-| Automated validation | PASS — 455/455 ×3, hardware trait 10/10, 0 warnings |
-| Physical audio-to-audio sync | PENDING (manual) — [Tests A–D, F–H](TESTING.md#phase-04-final-physical-validation-tests-ah-m) |
+| Automated validation | PASS — 482/482, hardware trait 11/11, 0 warnings |
+| Physical audio-to-audio sync | Tests A–C by ear: stable playback, no dropouts; Bluetooth trails wired by about 150–200 ms (estimated), aligned with a manual delay. Tests D, F–H PENDING (manual) |
 | Physical A/V sync | PENDING (manual) — Test E |
 | Managed Mode | Driverless workflow (D-045); physical check PENDING (manual) — Test M |
 | Unsupported | Delaying native Mirror Mode playback or video, browser A/V correction, in-app microphone calibration, exclusive mode |

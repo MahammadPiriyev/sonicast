@@ -414,3 +414,6 @@ During E (and with `--mode low-latency` once), pause for 10 s, resume, seek forw
 
 | Test | Endpoints | Mode | Measured offset median / p95 / max (ms) | Uncertainty | Under/overruns | Notes |
 |---|---|---|---|---|---|---|
+| A | wired AUX + Bluetooth earbuds | no sync, tone | not measured | — | 0/0 | Bluetooth starts about 0.4 s later; offset not noticed on a continuous tone |
+| B | same | synchronized, beeps | not measured | — | 0/0 | software lock about 20 s, ±50 ppm; no echo heard |
+| C | same | synchronized, beeps, wired delayed 150 / 200 ms | not measured; by ear about 150–200 ms (estimated) | ±25 ms (ear) | 0/0 | no audible offset at either value |

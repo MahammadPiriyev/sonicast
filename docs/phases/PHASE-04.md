@@ -6,7 +6,7 @@
 |---|---|
 | Implementation | Complete for the scope below |
 | Automated validation | PASS — see [Verification and acceptance](#verification-and-acceptance) |
-| Physical audio-to-audio sync | **PENDING (manual)** — [Tests A–D, F–H](../TESTING.md#phase-04-final-physical-validation-tests-ah-m) |
+| Physical audio-to-audio sync | **Partly checked by ear** — Tests A, B and C on wired AUX + Bluetooth earbuds ([session](#physical-session-wired--bluetooth-by-ear)); no acoustic measurement; Tests D, F–H **PENDING (manual)** |
 | Physical A/V sync | **PENDING (manual)** — Test E |
 | Managed Mode | Driverless workflow documented (D-045); physical check **PENDING (manual)** — Test M |
 | Unsupported | Delaying native Mirror Mode playback; delaying video; browser A/V correction; in-app microphone calibration; exclusive mode; true-peak limiting |
@@ -104,5 +104,41 @@ Windows 11 Pro (build 26300), .NET 10.0.405, on the branch `phase-04-windows` (n
 | Independent technical review | REQUEST CHANGES (H1 limiter crash, M-1 evidence label) → fixed with regression tests; lows L-1 fixed, L-2…L-5 documented |
 
 No sound was played, no microphone was used, and no Windows setting was changed during this verification.
+
+### Software lock on real devices (follow-up)
+
+The first audible session showed that, on the test tone, the controller never reached software lock in 30 s and its correction swung by about ±900 ppm while both device clocks were within about ±10 ppm of the host clock. Measured on this machine:
+
+| Signal | Measured |
+|---|---|
+| `Thread.Sleep(2)` wake interval (former tone producer) | p50 15.1 ms, max 26.7 ms: 720-frame bursts |
+| Process loopback packets | 480 frames every 10.0 ms (p99 11.2 ms) |
+| Render requests (wired, Bluetooth) | 480 frames every 10.0 ms (p95 ≤ 0.44 ms late) |
+| Tone producer, worst single stall | 28 ms |
+| Process loopback while nothing plays | timeline wanders by up to ±15 ms (not tied to a device clock); clean when audio plays |
+
+Cause: the controller read the raw capture staircase at the render thread's wake time, so producer bursts, late packets and render wake jitter all reached it as queue error. Fix (D-047): a second-order delay-locked loop filters the capture publications and the render requests, and the controller reads the filtered capture position at the de-jittered request time. The test tone now writes fixed 10 ms blocks with a high-resolution waitable timer. Lock thresholds were not changed.
+
+| On the same two devices | Before | After |
+|---|---|---|
+| Software lock, test tone | not reached in 30 s | about 15 s, held |
+| Steady correction | ±900 ppm | mostly within ±40 ppm (max about 80) |
+| Filtered queue error | up to 160 frames (3.3 ms) | within ±4 frames |
+| Real application audio (process loopback) | locked, ±190 ppm | locked about 15 s, −39…+54 ppm |
+| Under/overruns during playback | 0 | 0 (one underrun at the start of the application test, when the player started) |
+
+Filter residuals against a least-squares reference: render requests p95 4.8–7.9 frames (raw 26–33), process loopback with audio p95 3.0 frames, tone after the fix p95 6.8 frames. Two Low review findings remain documented: the error bound is symmetric while wake jitter is one-sided, which can leave a sub-millisecond, load-dependent offset between endpoints that calibration absorbs; and the controller test models the pipeline loop instead of running it.
+
+### Physical session (wired + Bluetooth, by ear)
+
+One wired AUX headset and one pair of Bluetooth earbuds (A2DP), built-in audio, Windows 11. Low level (`--amplitude 0.03`). The maintainer listened; nothing was recorded or measured acoustically.
+
+| Test | Command (abridged) | Observation | Software |
+|---|---|---|---|
+| A baseline | `--source tone` (no sync), 10 s | both outputs played; wired started first (Bluetooth stream opens about 0.4 s later); offset not noticed on a continuous tone | 0 under/overruns |
+| B automatic | `--source tone --beep --sync`, 30 s | beeps heard from both outputs, no echo, no clicks | locked about 20 s, ±50 ppm, 0 under/overruns; automatic offset 0 ms because Windows reports 0 ms stream latency for both outputs |
+| C manual | `--beep --sync --delay <wired>=200`, then `=150` | both sounded better than without delay, with no audible offset between the earpieces; 150 ms and 200 ms were not distinguished | 0 under/overruns |
+
+Result: the Bluetooth output trails the wired one by roughly 150–200 ms beyond what Windows reports. This is an **Estimated** value by ear, not a measurement; the phone method in TESTING gives a Measured value. Automatic alignment cannot see this delay without a stored output latency (calibration), because the Bluetooth stack reports none.
 
 Acceptance distinguishes simulated queue/position, real software-device observation, and physical acoustic time. Targets are ≤1 ms software/model error and 5–10 ms acoustic error under valid calibration, not promises. Phase 04 Windows runtime, hosted CI, device support, acoustic offset and a physical 60-minute drift test are **PENDING (manual) / CI**. See [the test procedure](../TESTING.md#phase-04-hardware-validation).
