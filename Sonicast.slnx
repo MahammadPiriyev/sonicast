@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Sonicast.Core/Sonicast.Core.csproj" />
+    <Project Path="src/Sonicast.Cli/Sonicast.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj" />
+  </Folder>
+</Solution>

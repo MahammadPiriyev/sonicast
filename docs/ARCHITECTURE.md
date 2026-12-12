@@ -1,6 +1,6 @@
 # Sonicast Architecture
 
-> Status: **Phase 01 design** (research-backed, not yet implemented). Hardware-dependent parts are provisional.
+> Status: **Phase 02 proof of concept implemented** (console). Hardware-dependent behaviour is still provisional until the PENDING tests in [phases/PHASE-02.md](phases/PHASE-02.md) are done.
 > Decisions: [DECISIONS.md](DECISIONS.md) D-007…D-025. Evidence: [research/](research/). Feasibility: [research/FEASIBILITY-REPORT.md](research/FEASIBILITY-REPORT.md).
 
 ## Goals
@@ -75,6 +75,20 @@ See [research/DEVICE-LIFECYCLE.md](research/DEVICE-LIFECYCLE.md).
 - 1 render thread per endpoint.
 - 1 control thread for notifications, commands and diagnostics.
 - The UI (Phase 05) talks to the engine only through commands and immutable state snapshots.
+
+## Phase 02 implementation map
+| Concern | Code (`src/Sonicast.Core/…`) | Notes |
+|---|---|---|
+| Contracts | `Audio/` (`AudioFormat`, `IAudioSource`, `IFrameWriter`), `Endpoints/` (`EndpointInfo`, `IEndpointCatalog`, `IEndpointEvents`), `Rendering/IRenderSink` | NAudio-free; faked in tests |
+| Endpoint discovery | `Windows/WasapiEndpointCatalog`, `Endpoints/EndpointSelector` | Transport only from form factor or parent enumerator (`PKEY_Device_EnumeratorName`), else `Unknown` |
+| Sources | `Capture/ToneSource`, `Capture/ProcessLoopbackSource` (EXCLUDE own tree), `Capture/EndpointLoopbackSource` | Both loopback sources share `Windows/WasapiCaptureLoop` (event-driven, MMCSS, PCM16/24/32→float) |
+| Distribution | `Buffers/BroadcastRing`, `Buffers/RingReader`, `Buffers/ChannelMapper` | D-031 |
+| Rendering | `Rendering/EndpointPipeline`, `Windows/WasapiRenderSink`, `Windows/Mmcss` | One thread per endpoint; shared-mode, event-driven, float32 at the source rate with `AUTOCONVERTPCM \| SRC_DEFAULT_QUALITY` |
+| Feedback rules | `Routing/RoutingValidator`, `Engine/SonicastEngine` (R1 at start, R5 mute) | D-032 |
+| Diagnostics | `Diagnostics/DriftEstimator`, `Rendering/EndpointSnapshot`, `Engine/EngineSnapshot`, `Windows/FormatProbe` | All timing is software-visible; drift and stream latency are labelled *estimated* |
+| CLI | `src/Sonicast.Cli` (`list`, `inspect`, `start`, `diagnose`) | Hand-written parser; control loop handles notifications, stats, Ctrl+C |
+
+Phase 02 simplifications: no `Recovering` state or automatic re-acquisition (a removed/invalidated endpoint goes to `Faulted`; restart required); no hot-add; no QPC timestamps stored in the ring; no synchronization or latency compensation (Phase 04).
 
 ## Solution layout (from Phase 02)
 ```

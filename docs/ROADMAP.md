@@ -6,8 +6,8 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 | Phase | Name | Status |
 |---|---|---|
 | 00 | Initialization | Complete (commit 07ad667) |
-| 01 | Research and Feasibility | Complete — CONDITIONAL GO; awaiting approval for 02 |
-| 02 | Proof of Concept | Not started |
+| 01 | Research and Feasibility | Complete — CONDITIONAL GO |
+| 02 | Proof of Concept | Implementation complete — hardware validation pending ([PHASE-02.md](phases/PHASE-02.md)) |
 | 03 | Core Audio Engine | Not started |
 | 04 | Synchronization Engine | Not started |
 | 05 | Desktop Application | Not started |
@@ -34,6 +34,7 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 - **Deliverables:** `src/Sonicast.Core`, `src/Sonicast.Cli` (`sonicast list | inspect | start | diagnose`), `tests/Sonicast.Core.Tests`; PHASE-02.md with automated results and manual hardware results.
 - **Acceptance:** see [phases/PHASE-02-PLAN.md](phases/PHASE-02-PLAN.md) §10 — audible simultaneous playback on ≥ 2 independent endpoints confirmed by the user; no recursive capture; per-endpoint failure isolation; clean shutdown; no fixed endpoint-count limit. Not dependent on owning 5 Bluetooth headphones.
 - **Dependencies:** Phase 01 decisions; SDK prerequisite (D-008).
+- **Report:** [phases/PHASE-02.md](phases/PHASE-02.md). Carried into Phase 03+: endpoint re-acquisition (06), ring timestamps and drift actuator (04), −1 dBFS limiter, multichannel downmix.
 
 ## Phase 03 — Core Audio Engine
 - **Objectives:** device discovery, capture, routing, playback, format conversion, independent per-device output pipelines.

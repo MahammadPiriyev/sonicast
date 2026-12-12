@@ -12,9 +12,27 @@ no telemetry, no kernel drivers (user-mode first).
 
 ## Status
 
-**Phase 01 — Research and Feasibility: complete (CONDITIONAL GO), awaiting approval for Phase 02.**
-No application code exists yet. Summary: [docs/research/FEASIBILITY-REPORT.md](docs/research/FEASIBILITY-REPORT.md). See [docs/PROGRESS.md](docs/PROGRESS.md) and
-[docs/ROADMAP.md](docs/ROADMAP.md).
+**Phase 02 — Proof of Concept: implementation complete, hardware validation pending.**
+A console prototype renders one audio source to any number of selected Windows render endpoints, each through its own pipeline. Simultaneous playback on real devices has **not yet been confirmed** by a listening test. See [docs/phases/PHASE-02.md](docs/phases/PHASE-02.md) and [docs/PROGRESS.md](docs/PROGRESS.md).
+
+## Build and run (prototype)
+
+Requires Windows 10 build 20348+ / Windows 11 and the .NET 10 SDK (`global.json` pins 10.0.405).
+
+```powershell
+dotnet build Sonicast.slnx -c Release -warnaserror
+dotnet test --solution Sonicast.slnx -c Release --filter-not-trait "Category=Hardware"
+
+dotnet run --project src/Sonicast.Cli -c Release -- help
+dotnet run --project src/Sonicast.Cli -c Release -- list
+dotnet run --project src/Sonicast.Cli -c Release -- inspect 1
+dotnet run --project src/Sonicast.Cli -c Release -- diagnose            # non-audible
+# Audible: start at low volume.
+dotnet run --project src/Sonicast.Cli -c Release -- start --source tone --targets 1 2 --duration 10
+dotnet run --project src/Sonicast.Cli -c Release -- start --source process --targets 1 2
+```
+
+Source modes: `tone` (safe test tone), `process` (all system audio except Sonicast's own; the Windows default output is refused as a target unless `--allow-native`, because audio would play twice there), `endpoint:<e>` (loopback of one endpoint, which can never also be a target). Endpoints are selected by list index, exact ID or short-ID prefix. Known limitations: no synchronization or latency compensation yet (outputs can be audibly offset, especially Bluetooth); a removed device stops its own output until restart; multichannel sources are reduced to front left/right.
 
 ## Stack (Phase 01 decisions)
 

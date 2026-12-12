@@ -20,19 +20,22 @@
 | Manual hardware | Audibility, sync, BT/USB/AUX behaviour, hot-plug, sleep/resume | Matrix below | Manual |
 | Soak / scalability | Long runs; CPU and memory per endpoint count | `dotnet-counters`, ETW/WPA, PoC `--stats` | Local |
 
-## Standard verification commands (valid once projects exist, Phase 02+)
+## Standard verification commands (Phase 02+)
+The test project uses xUnit v3 on Microsoft.Testing.Platform (D-027), so `dotnet test` needs `--solution` and the MTP trait filters.
 ```powershell
-dotnet --list-sdks
+dotnet --list-sdks                                   # 10.0.405 (global.json)
+dotnet restore Sonicast.slnx
 dotnet build Sonicast.slnx -c Release -warnaserror
-dotnet test Sonicast.slnx -c Release --filter "Category!=Hardware"
-dotnet test Sonicast.slnx -c Release --filter "Category=Hardware"   # local, real devices
+dotnet test --solution Sonicast.slnx -c Release --filter-not-trait "Category=Hardware"   # CI-safe
+dotnet test --solution Sonicast.slnx -c Release --filter-trait "Category=Hardware"       # local, real devices, NON-AUDIBLE
 ```
+Hardware-trait tests never start a render stream: they enumerate, initialize-without-start, write silence into an unstarted buffer, and capture loopback levels for about 1 s. Nothing audible is produced and no audio is stored.
 
 ## Automated scalability (simulated)
 | ID | Scenario | Expected | Status |
 |---|---|---|---|
-| SIM-01 | 1, 2, 3, 5, 8, 10 fake sinks | CPU and memory per endpoint recorded; scaling is roughly linear | Not run (Phase 02) |
-| SIM-02 | 16, 32, 64 fake sinks | Software knee point found and reported | Not run (Phase 02/07) |
+| SIM-01 | 1, 2, 3, 5, 8, 10 fake sinks | All pipelines run, every sink receives audio, no faults | **PASS (simulated, Phase 02)** — see PHASE-02.md |
+| SIM-02 | 32, 64 fake sinks | Same; one thread per sink; flat memory | **PASS (simulated, Phase 02)**; no software knee within 64. Fake sinks do not predict WASAPI/driver/radio cost |
 
 ---
 
@@ -40,7 +43,7 @@ dotnet test Sonicast.slnx -c Release --filter "Category=Hardware"   # local, rea
 
 **Status of every row: `PENDING`.** No physical tests have been performed; Phase 01 was research only.
 
-- CLI follows the preliminary Phase 02 design in [phases/PHASE-02-PLAN.md](phases/PHASE-02-PLAN.md).
+- CLI syntax as implemented in Phase 02 (D-030): `start --source <tone|process|endpoint:<e>> --targets <e> [<e> ...]`; targets may be space- or comma-separated. Run from the repo root as `dotnet run --project src/Sonicast.Cli -c Release -- <command>` (shown below as `sonicast <command>`).
 - **Phase** column: `PoC` = required or possible in Phase 02; `03+`, `04`, `06`, `07` = later phases; `Info` = documentation only, with no pass/fail.
 
 ## Safety and data rules (apply to every row)
@@ -61,7 +64,7 @@ dotnet test Sonicast.slnx -c Release --filter "Category=Hardware"   # local, rea
 2. Connect or pair the listed hardware and confirm that each device appears in Windows Sound settings.
 3. **Native endpoint (D-010):** set the Windows default output to an endpoint that is **not** a target. Otherwise pass `--allow-native` and note the expected doubling.
 4. `sonicast list` → note the indices locally; do not commit IDs.
-5. `sonicast start --targets <i1>,<i2>,… --stats 5`. Do not run `diagnose` while `start` is active.
+5. `sonicast start --source process --targets <i1> <i2> … --stats 5`. Do not run `diagnose` while `start` is active (it is refused, exit 5).
 6. Play the reference signal:
    - (a) a music clip;
    - (b) a 1 kHz sine, used to check pitch with a phone tuner app;
@@ -82,7 +85,7 @@ dotnet test Sonicast.slnx -c Release --filter "Category=Hardware"   # local, rea
 ## Proof of concept acceptance and capture
 | ID | Scenario | Prerequisites / hardware | Steps | Expected | Metrics | Pass / fail | Phase | Status |
 |---|---|---|---|---|---|---|---|---|
-| HW-POC-01 | Fan-out with internal test source | Any 2 render endpoints | `start --source tone --targets i1,i2` | Tone or click heard on both | M | G on both endpoints | PoC (acceptance) | PENDING |
+| HW-POC-01 | Fan-out with internal test source | Any 2 render endpoints | `start --source tone --targets i1 i2 --duration 10 --stats 2` (exact commands in PHASE-02.md) | Tone or click heard on both | M | G on both endpoints | PoC (acceptance) | PENDING |
 | HW-POC-02 | System capture to ≥ 2 Sonicast targets | Setup (a) 3 endpoints with default = non-target, or (c) `--allow-native` | P with `--source process` | Music heard on both targets (plus native doubling in (c)) | M | G; in setup (a) the non-target default endpoint has no echo | PoC (acceptance) | PENDING |
 | HW-CAP-01 | E-CAP-1: EXCLUDE scope on a non-default endpoint | 2 endpoints X, Y; tone-generator app | Default = Y; play a tone from the app to X; run the `diagnose` capture-scope probe with EXCLUDE(self); repeat with INCLUDE(tone-app PID) | Tone present in EXCLUDE capture → scope covers all endpoints | RMS per mode | Tone RMS > −60 dBFS confirms all-endpoint scope. Otherwise record the X-1 finding and switch to the endpoint-loopback fallback | PoC | PENDING |
 | HW-CAP-02 | E-CAP-7 / E-FB-1: own-render exclusion | Endpoint A + default endpoint | Sonicast renders a tone to A, captures with EXCLUDE(self); repeat on the default endpoint | Sonicast's tone absent from the capture | RMS | RMS ≤ −80 dBFS | PoC | PENDING |

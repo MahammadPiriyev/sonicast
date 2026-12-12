@@ -23,7 +23,7 @@ Evidence: `docs/research/*.md` (cited by file name). Experiment IDs (E-…, Q…
 - **Justification:** LTS; the OS-versioned TFM would pull the Windows SDK projection package for no benefit.
 - **Trade-offs / risks:** none significant. **Validation:** E-LIB-1 (first build in Phase 02).
 
-## D-008 · Accepted (pending manual install) — Development SDK and `global.json`
+## D-008 · Accepted, resolved by D-026 — Development SDK and `global.json`
 - **Context:** Installed SDKs are 9.0.200 (end of support) and 11.0.100. SDK 11 is documented to support targeting `net10.0` (an SDK supports TFMs up to its own runtime); 10.0.15 targeting packs are installed locally. No build has been run yet.
 - **Options:** (A) keep SDK 11 + `global.json` `{"sdk":{"version":"11.0.100","rollForward":"latestFeature"}}`; (B) install .NET 10 SDK (`winget install Microsoft.DotNet.SDK.10`, manual) + `global.json` `{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}`.
 - **Selected:** (B) is preferred (SDK = TFM = LTS, mirrors CI). (A) is the acceptable interim if the user does not install SDK 10.
@@ -108,11 +108,54 @@ Evidence: `docs/research/*.md` (cited by file name). Experiment IDs (E-…, Q…
 
 ---
 
+# Phase 02 decisions
+
+## D-026 · 2026-12-12 · Accepted — SDK pin (resolves D-008)
+- **Context:** .NET SDK 10.0.405 is now installed (with 9.0.200 and 11.0.100).
+- **Decision:** `global.json` pins `10.0.405` with `rollForward: latestPatch` (SDK = TFM = LTS, D-008 option B). `net10.0-windows` builds cleanly (X-3 closed).
+
+## D-027 · 2026-12-12 · Accepted — Test runner: xUnit v3 on Microsoft.Testing.Platform
+- **Context:** `xunit.v3` 4.0.4 uses Microsoft.Testing.Platform (MTP); on the .NET 10 SDK, `dotnet test` in VSTest mode fails with "Testing with VSTest target is no longer supported".
+- **Decision:** `global.json` sets `"test": { "runner": "Microsoft.Testing.Platform" }`. Only `xunit.v3` 4.0.4 is referenced; `Microsoft.NET.Test.Sdk` and `xunit.runner.visualstudio` from the plan are **not** used (fewer dependencies).
+- **Consequences:** commands use `dotnet test --solution Sonicast.slnx`; trait filters are `--filter-trait "Category=Hardware"` / `--filter-not-trait "Category=Hardware"`.
+
+## D-028 · 2026-12-12 · Accepted — NAudio 3.3.0 API usage (confirms D-011)
+- **Verified:** NAudio.Core/NAudio.Wasapi 3.3.0 are still the latest stable (MIT, published 2026-10-19; a `22.0.0` NAudio.Wasapi entry is unlisted and ignored). APIs were read from the shipped assemblies and XML docs, not assumed.
+- **Used:** `MMDeviceEnumerator` (enumeration, defaults, notification client), `AudioClient` (`Initialize`, `SetEventHandle`, `IsFormatSupported`, `ActivateProcessLoopbackAsync(pid, ProcessLoopbackMode.ExcludeTargetProcessTree)`), struct buffer leases for render/capture (`GetBufferLease`), `AudioClockClient`.
+- **Not used:** `WasapiOut`, `WasapiCapture`, `WasapiLoopbackCapture` (event/byte[]-per-packet model; Sonicast owns its threads).
+- **Pitfall found in review (C1):** `RenderBufferLease.Dispose` releases **zero** frames unless `Release(frames)` is called; Sonicast calls it explicitly, guarded by a hardware regression test.
+- **Interop:** only `avrt.dll` (MMCSS) via `[DllImport]`; `[LibraryImport]` needs `AllowUnsafeBlocks`, which stays off.
+
+## D-029 · 2026-12-12 · Accepted — Phase work branch, single checkpoint commit
+- **Decision:** Work happens on the local branch `phase-02-wip` (WIP commits); the phase is delivered to `main` as one squashed commit `feat(audio): implement multi-endpoint audio proof of concept`. Commits use the `type(scope): subject` format.
+
+## D-030 · 2026-12-12 · Accepted — CLI syntax (refines PHASE-02-PLAN §5)
+- `--source` is **required** (no implicit capture/playback). `--targets` takes any number of values, space- and/or comma-separated.
+- Endpoint references: exact ID, 1-based index of the active list (`2` or `#2`), or a unique short-ID prefix (≥ 4 hex chars). Friendly names are never used.
+- `inspect <e>` or `inspect --endpoint <e>`; `diagnose [--json] [--capture-seconds <s>]` (render probes initialize only, never start).
+- Tone: default 440 Hz, amplitude 0.1 (−20 dBFS), hard maximum 0.5; default duration 10 s. Capture sources run until Ctrl+C unless `--duration`.
+- Added exit code 5 (another instance running, R7) and 10 (internal error). `--offset` is deferred to Phase 04 (synchronization).
+
+## D-031 · 2026-12-12 · Accepted — Broadcast ring policies (implements D-014)
+- One preallocated float32 ring (default 2 s), single writer, unlimited readers. Writer: reserve (full fence) → copy → publish (release). Reader: acquire → copy → full fence → validate against the reservation; a torn copy becomes silence + overrun resync.
+- **Priming:** a reader outputs silence until `target` frames are buffered, then starts at `written − target`. **Underrun:** deliver what exists, zero-fill, count once per episode, re-prime. **Overrun:** a reader lagging more than `capacity − capacity/8` jumps to `written − target`; skipped frames are counted as dropped. The writer never waits.
+- **Per-pipeline target:** `max(--latency-ms, device buffer + 30 ms)`, capped at `capacity − capacity/8` (review M4).
+
+## D-032 · 2026-12-12 · Accepted — Runtime feedback rules (implements D-010 / R1, R5, R7, R8, R9)
+- R1 is enforced twice: by `RoutingValidator` before start and by the engine at pipeline start (from `EngineOptions.CapturedEndpointId` and from the endpoint-loopback source itself). No option overrides it.
+- R5: after every default-device notification and once right after start, the CLI re-reads the Console **and** Multimedia defaults on the control thread and mutes (silence, reader keeps advancing) any process-mode target that became native; unmutes when it no longer is. If the default query fails, the current mute state is kept (never unmute on error). Windows settings are never changed.
+- R7: named mutex `Local\Sonicast.Engine.v1` for `start` and `diagnose`.
+- R9 (deviation): output is hard-clamped at 0 dBFS in `ChannelMapper`; the optional −1 dBFS soft ceiling/limiter is deferred.
+
+---
+
 ## Open questions carried into Phase 02 (experiment-gated)
+Status after Phase 02 is in [phases/PHASE-02.md](phases/PHASE-02.md#technical-risks-x-1x-5).
+
 | ID | Question | Resolved by |
 |---|---|---|
 | X-1 | Process-loopback EXCLUDE scope: all endpoints or default only? | E-CAP-1 |
 | X-2 | Can Windows 11 stream A2DP to ≥ 2 Classic sinks concurrently on this machine (Intel SST offload)? | E1, E3, HW-BT-02 |
-| X-3 | Does SDK 11 build `net10.0-windows` cleanly (if SDK 10 not installed)? | E-LIB-1 |
+| X-3 | Does SDK 11 build `net10.0-windows` cleanly (if SDK 10 not installed)? | **Closed (Phase 02):** SDK 10.0.405 installed and used (D-026) |
 | X-4 | Is loopback capture pre- or post-endpoint volume/mute? | E-CAP-5 (SYNCHRONIZATION Q6) |
 | X-5 | Does RATEADJUST work with AUTOCONVERTPCM, and over what range? | E-MD-2, Q3 (Phase 04) |

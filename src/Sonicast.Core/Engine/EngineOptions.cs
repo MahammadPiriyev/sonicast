@@ -1,0 +1,37 @@
+using Sonicast.Core.Routing;
+
+namespace Sonicast.Core.Engine;
+
+/// <summary>Engine settings. There is deliberately no endpoint-count limit (D-013).</summary>
+public sealed record EngineOptions
+{
+    /// <summary>Source mode (used for runtime feedback re-validation, R5).</summary>
+    public SourceKind SourceKind { get; init; } = SourceKind.Tone;
+
+    /// <summary>
+    /// Endpoint captured by endpoint loopback, or null. Rule R1 is enforced again at pipeline start: a sink with
+    /// this ID is rejected whatever the caller validated (review M3).
+    /// </summary>
+    public string? CapturedEndpointId { get; init; }
+
+    /// <summary>Opt-in to render to the native endpoint under process loopback (D-010).</summary>
+    public bool AllowNative { get; init; }
+
+    /// <summary>Broadcast ring length in seconds (bounded memory: channels × rate × seconds floats).</summary>
+    public double RingSeconds { get; init; } = 2.0;
+
+    /// <summary>Per-reader buffered latency target in milliseconds (jitter margin, not synchronization).</summary>
+    public double TargetLatencyMilliseconds { get; init; } = 60;
+
+    /// <summary>Register render threads with MMCSS (real devices only).</summary>
+    public bool RegisterMmcss { get; init; }
+
+    /// <summary>Optional per-endpoint gain in [0, 1], keyed by exact endpoint ID; default 1.</summary>
+    public IReadOnlyDictionary<string, float> Gains { get; init; } = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Maximum total time to wait for all render threads on shutdown (one shared deadline).</summary>
+    public TimeSpan JoinTimeout { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>Device-stall fault threshold per pipeline.</summary>
+    public int StallFaultMilliseconds { get; init; } = 2000;
+}

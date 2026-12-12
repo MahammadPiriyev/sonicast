@@ -1,0 +1,413 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
+using Sonicast.Core.Audio;
+using Sonicast.Core.Capture;
+using Sonicast.Core.Endpoints;
+using Sonicast.Core.Engine;
+using Sonicast.Core.Rendering;
+using Sonicast.Core.Routing;
+using Sonicast.Core.Windows;
+
+namespace Sonicast.Cli.Commands;
+
+internal static class StartCommand
+{
+    private const double DefaultToneSeconds = 10;
+
+    public static int Run(ParsedArgs args)
+    {
+        var sourceText = args.Single("source") ?? throw new UsageException("--source is required (tone, process, or endpoint:<e>).");
+        var targetTokens = args.Values("targets");
+        var duration = args.Number("duration", 0.1, 7 * 24 * 3600);
+        var frequency = args.Number("frequency", 20, 20000) ?? 440;
+        var amplitude = args.Number("amplitude", 0.001, ToneSource.MaxAmplitude) ?? ToneSource.DefaultAmplitude;
+        var latencyMs = args.Number("latency-ms", 20, 1000) ?? 60;
+        var statsSeconds = args.Number("stats", 0, 3600) ?? 2;
+        var allowNative = args.Has("allow-native");
+        var volumeTokens = args.Values("volume");
+        args.RejectUnknownOptions();
+        if (args.Positionals.Count > 0)
+        {
+            throw new UsageException($"Unexpected argument '{args.Positionals[0]}'. Targets go after --targets.");
+        }
+
+        if (targetTokens.Count == 0)
+        {
+            throw new UsageException("--targets needs at least one endpoint.");
+        }
+
+        var resolver = new EndpointResolver(new WasapiEndpointCatalog());
+
+        // Source mode.
+        SourceKind kind;
+        EndpointInfo? sourceEndpoint = null;
+        if (sourceText.Equals("tone", StringComparison.OrdinalIgnoreCase))
+        {
+            kind = SourceKind.Tone;
+        }
+        else if (sourceText.Equals("process", StringComparison.OrdinalIgnoreCase))
+        {
+            kind = SourceKind.ProcessLoopback;
+        }
+        else if (sourceText.StartsWith("endpoint:", StringComparison.OrdinalIgnoreCase))
+        {
+            kind = SourceKind.EndpointLoopback;
+            if (!resolver.TryResolve(sourceText["endpoint:".Length..], out sourceEndpoint, out var sourceError))
+            {
+                Console.Error.WriteLine("error: source: " + sourceError);
+                return ExitCodes.InvalidRouting;
+            }
+        }
+        else
+        {
+            throw new UsageException($"Unknown source '{sourceText}'. Use tone, process, or endpoint:<e>.");
+        }
+
+        if (allowNative && kind != SourceKind.ProcessLoopback)
+        {
+            throw new UsageException("--allow-native only applies to --source process.");
+        }
+
+        if (kind != SourceKind.Tone && (args.Has("frequency") || args.Has("amplitude")))
+        {
+            throw new UsageException("--frequency/--amplitude only apply to --source tone.");
+        }
+
+        // Targets (exact IDs; duplicates are detected by the validator after resolution).
+        var targetIds = new List<string>();
+        var resolveErrors = new List<string>();
+        foreach (var token in targetTokens)
+        {
+            if (resolver.TryResolve(token, out var t, out var err))
+            {
+                targetIds.Add(t.Id);
+            }
+            else
+            {
+                resolveErrors.Add($"target '{token}': {err}");
+            }
+        }
+
+        var gains = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+        foreach (var v in volumeTokens)
+        {
+            var eq = v.LastIndexOf('=');
+            if (eq <= 0 || !float.TryParse(v[(eq + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var g) || g is < 0f or > 1f)
+            {
+                throw new UsageException($"--volume '{v}' must look like <endpoint>=<0..1>.");
+            }
+
+            if (!resolver.TryResolve(v[..eq], out var ve, out var verr))
+            {
+                resolveErrors.Add($"volume '{v}': {verr}");
+                continue;
+            }
+
+            gains[ve.Id] = g;
+        }
+
+        var decision = RoutingValidator.Validate(new RoutingRequest(kind, sourceEndpoint?.Id, targetIds, allowNative, resolver.All));
+        foreach (var w in decision.Warnings)
+        {
+            Console.WriteLine("WARNING: " + w);
+        }
+
+        if (resolveErrors.Count > 0 || !decision.IsValid)
+        {
+            foreach (var e in resolveErrors)
+            {
+                Console.Error.WriteLine("error: " + e);
+            }
+
+            foreach (var e in decision.Errors)
+            {
+                Console.Error.WriteLine("error: " + e);
+            }
+
+            Console.Error.WriteLine("Rejected before any audio started (exit code 2).");
+            return ExitCodes.InvalidRouting;
+        }
+
+        foreach (var id in gains.Keys)
+        {
+            if (!targetIds.Contains(id, StringComparer.OrdinalIgnoreCase))
+            {
+                throw new UsageException("--volume refers to an endpoint that is not a target.");
+            }
+        }
+
+        using var instance = SingleInstance.TryAcquire();
+        if (instance is null)
+        {
+            Console.Error.WriteLine("error: another Sonicast engine is already running in this session (rule R7).");
+            return ExitCodes.AlreadyRunning;
+        }
+
+        if (kind == SourceKind.Tone)
+        {
+            duration ??= DefaultToneSeconds;
+        }
+
+        using var engine = CreateEngine(kind, allowNative, sourceEndpoint, decision, gains, latencyMs, frequency, (float)amplitude);
+        using var cancel = new CancellationTokenSource();
+        ConsoleCancelEventHandler onCancel = (_, e) =>
+        {
+            if (cancel.IsCancellationRequested)
+            {
+                e.Cancel = false; // second Ctrl+C: let the process terminate immediately
+                return;
+            }
+
+            e.Cancel = true; // first Ctrl+C: graceful stop by the control loop
+            cancel.Cancel();
+        };
+        Console.CancelKeyPress += onCancel;
+        try
+        {
+            return RunEngine(engine, decision, duration, statsSeconds, cancel.Token);
+        }
+        finally
+        {
+            Console.CancelKeyPress -= onCancel;
+        }
+    }
+
+    /// <summary>
+    /// Creates the source, sinks and engine. Ownership of the source and sinks passes to the engine; if anything
+    /// throws before the engine exists, everything created so far is disposed here.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Reliability",
+        "CA2000:Dispose objects before losing scope",
+        Justification = "Ownership transfers to SonicastEngine; the catch block disposes everything on failure.")]
+    private static SonicastEngine CreateEngine(
+        SourceKind kind,
+        bool allowNative,
+        EndpointInfo? sourceEndpoint,
+        RoutingDecision decision,
+        Dictionary<string, float> gains,
+        double latencyMs,
+        double frequency,
+        float amplitude)
+    {
+        var sinks = new List<IRenderSink>(decision.Targets.Count);
+        IAudioSource? source = null;
+        try
+        {
+            foreach (var t in decision.Targets)
+            {
+                sinks.Add(new WasapiRenderSink(t.Id, t.FriendlyName));
+            }
+
+            if (kind == SourceKind.Tone)
+            {
+                source = new ToneSource(frequency, amplitude);
+            }
+            else if (kind == SourceKind.ProcessLoopback)
+            {
+                source = new ProcessLoopbackSource();
+            }
+            else
+            {
+                source = new EndpointLoopbackSource(sourceEndpoint!.Id, sourceEndpoint.FriendlyName);
+            }
+
+            return new SonicastEngine(source, sinks, new EngineOptions
+            {
+                SourceKind = kind,
+                CapturedEndpointId = sourceEndpoint?.Id,
+                AllowNative = allowNative,
+                TargetLatencyMilliseconds = latencyMs,
+                RegisterMmcss = true,
+                Gains = gains,
+            });
+        }
+        catch
+        {
+            source?.Dispose();
+            foreach (var sink in sinks)
+            {
+                sink.Dispose();
+            }
+
+            throw;
+        }
+    }
+
+    private static int RunEngine(
+        SonicastEngine engine,
+        RoutingDecision decision,
+        double? duration,
+        double statsSeconds,
+        CancellationToken cancel)
+    {
+        Console.WriteLine($"Sonicast start: source = {engine.GetSnapshot().Source}; {decision.Targets.Count} target(s).");
+        if (decision.SourceEndpoint is { } se)
+        {
+            Console.WriteLine($"  captured endpoint (never a target, R1): {se.FriendlyName} [{EndpointSelector.ShortId(se.Id)}]");
+        }
+
+        foreach (var t in decision.Targets)
+        {
+            Console.WriteLine($"  target: {t.FriendlyName} [{EndpointSelector.ShortId(t.Id)}]{(t.IsNative ? " (native: Windows default output)" : string.Empty)}");
+        }
+
+        var events = new ConcurrentQueue<(bool DefaultChanged, string? StateId, EndpointState State)>();
+        // Notifications arrive on a COM thread; only enqueue there (no Core Audio calls in the callback).
+        using var notifications = new WasapiEndpointEvents();
+        notifications.DefaultRenderEndpointChanged += _ => events.Enqueue((true, null, EndpointState.Unknown));
+        notifications.EndpointStateChanged += (id, state) => events.Enqueue((false, id, state));
+
+        var result = engine.Start();
+        var snapshot = engine.GetSnapshot();
+        PrintStartup(snapshot);
+        if (result != EngineStartResult.Started)
+        {
+            var hungAtStart = engine.Stop();
+            ReportHung(hungAtStart);
+            Console.Error.WriteLine(result == EngineStartResult.CaptureFailed
+                ? $"error: source failed: {snapshot.SourceFault}"
+                : "error: no target endpoint could be opened.");
+            return result == EngineStartResult.CaptureFailed ? ExitCodes.CaptureFailure : ExitCodes.NoUsableEndpoint;
+        }
+
+        // R5: close the gap between the validation snapshot and notification registration (review M2).
+        ApplyNativeRule(engine, announce: false);
+        if (snapshot.CaptureFormat is { Channels: > 2 } cf)
+        {
+            Console.WriteLine($"WARNING: the source has {cf.Channels} channels; Phase 02 maps only front left/right " +
+                              "(centre, LFE and surround channels are dropped on stereo targets).");
+        }
+
+        Console.WriteLine(duration is { } d
+            ? $"Playing for {d:0.#} s. Press Ctrl+C to stop earlier."
+            : "Playing. Press Ctrl+C to stop.");
+
+        var clock = Stopwatch.StartNew();
+        var nextStats = statsSeconds > 0 ? statsSeconds : double.MaxValue;
+        var exitCode = ExitCodes.Ok;
+        while (!cancel.IsCancellationRequested)
+        {
+            cancel.WaitHandle.WaitOne(100);
+            while (events.TryDequeue(out var ev))
+            {
+                if (ev.DefaultChanged)
+                {
+                    ApplyNativeRule(engine, announce: true);
+                }
+                else if (ev.StateId is not null && decision.Targets.Any(t => string.Equals(t.Id, ev.StateId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    Console.WriteLine($"[event] target [{EndpointSelector.ShortId(ev.StateId)}] is now {ev.State}; its pipeline will fault and the others continue.");
+                }
+            }
+
+            var elapsed = clock.Elapsed.TotalSeconds;
+            if (elapsed >= nextStats)
+            {
+                nextStats += statsSeconds;
+                PrintStats(engine.GetSnapshot());
+            }
+
+            if (engine.IsDead)
+            {
+                var s = engine.GetSnapshot();
+                Console.Error.WriteLine(s.SourceFault is not null
+                    ? $"error: source stopped: {s.SourceFault}"
+                    : "error: every target pipeline has stopped.");
+                exitCode = s.SourceFault is not null ? ExitCodes.CaptureFailure : ExitCodes.NoUsableEndpoint;
+                break;
+            }
+
+            if (duration is { } limit && elapsed >= limit)
+            {
+                break;
+            }
+        }
+
+        Console.WriteLine(cancel.IsCancellationRequested ? "Stopping (Ctrl+C)..." : "Stopping...");
+        var final = engine.GetSnapshot();
+        var hung = engine.Stop();
+        PrintStats(final, final: true);
+        ReportHung(hung);
+        Console.WriteLine("Stopped.");
+        return exitCode;
+    }
+
+    /// <summary>
+    /// Re-reads the Console and Multimedia default render endpoints on the control thread (never in the COM
+    /// callback) and mutes/unmutes targets accordingly (R5, D-010).
+    /// </summary>
+    private static void ApplyNativeRule(SonicastEngine engine, bool announce)
+    {
+        // Only the two role defaults are queried. On a failed query the previous mute state is kept: treating a
+        // transient failure as "no native endpoint" would unmute and duplicate playback (review L-B).
+        if (!WasapiEndpointCatalog.TryGetNativeRenderEndpointIds(out var native))
+        {
+            Console.WriteLine("[R5] warning: could not read the Windows default outputs; keeping the current mute state.");
+            return;
+        }
+
+        var changed = engine.OnNativeEndpointsChanged(native.ToArray());
+        foreach (var p in engine.Pipelines)
+        {
+            if (changed.Contains(p.EndpointId))
+            {
+                Console.WriteLine(p.IsMutedNative
+                    ? $"[R5] target [{EndpointSelector.ShortId(p.EndpointId)}] is now a Windows default output: MUTED to avoid duplicated playback (D-010)."
+                    : $"[R5] target [{EndpointSelector.ShortId(p.EndpointId)}] is no longer a Windows default output: unmuted.");
+            }
+        }
+
+        if (announce && changed.Count == 0)
+        {
+            Console.WriteLine("[event] Windows default output changed; no target affected.");
+        }
+    }
+
+    private static void ReportHung(IReadOnlyList<string> hung)
+    {
+        foreach (var id in hung)
+        {
+            Console.Error.WriteLine($"warning: render thread for [{EndpointSelector.ShortId(id)}] did not stop in time; its device client was left open until exit.");
+        }
+    }
+
+    private static void PrintStartup(EngineSnapshot s)
+    {
+        Console.WriteLine($"Capture format: {s.CaptureFormat?.ToString() ?? "-"}; ring {s.RingCapacityFrames} frames.");
+        Console.WriteLine($"Endpoints: selected {s.SelectedEndpoints}, initialized {s.InitializedEndpoints}, failed {s.FailedEndpoints}.");
+        foreach (var e in s.Endpoints)
+        {
+            Console.WriteLine(e.State == PipelineState.Failed
+                ? $"  FAILED  {e.DisplayName}: {e.Error}"
+                : $"  ok      {e.DisplayName}: render {e.RenderFormat}, buffer {e.BufferFrames} frames, ring target {e.TargetLatencyFrames} frames, stream latency {Ms(e.EstimatedStreamLatencyMs)} (estimated, OS-reported)");
+        }
+    }
+
+    private static void PrintStats(EngineSnapshot s, bool final = false)
+    {
+        var header = final ? "Final diagnostics" : "Diagnostics";
+        Console.WriteLine($"{header} @ {s.Elapsed.TotalSeconds:0.0} s (measured software time): source frames {s.FramesCaptured}, ring written {s.RingFramesWritten}, " +
+                          $"source drift vs QPC {Ppm(s.EstimatedSourceDriftPpm)} (estimated); endpoints ok {s.InitializedEndpoints - s.FailedEndpoints}/{s.SelectedEndpoints}");
+        foreach (var e in s.Endpoints)
+        {
+            if (e.State == PipelineState.Failed)
+            {
+                continue;
+            }
+
+            Console.WriteLine($"  {Output.Truncate(e.DisplayName, 28),-28} {e.State,-11} delivered {e.FramesDelivered,9} read {e.FramesRead,9} silence {e.SilenceFrames,8} " +
+                              $"underruns {e.Underruns,3} overruns {e.Overruns,3} dropped {e.DroppedFrames,6} ring {e.RingBufferedFrames,6} pad {e.DevicePaddingFrames,5} " +
+                              $"timeouts {e.WaitTimeouts,3} mmcss {(e.MmcssRegistered ? "y" : "n")} drift {Ppm(e.EstimatedDriftPpm)}");
+            if (e.Error is not null)
+            {
+                Console.WriteLine($"    error: {e.Error}");
+            }
+        }
+    }
+
+    private static string Ms(double? v) => v is { } x ? $"{x:0.0} ms" : "n/a";
+
+    private static string Ppm(double? v) => v is { } x ? $"{x:+0.0;-0.0} ppm" : "n/a (needs >= 10 s)";
+}

@@ -1,0 +1,46 @@
+using Sonicast.Core.Audio;
+
+namespace Sonicast.Core.Rendering;
+
+/// <summary>Immutable diagnostic snapshot of one endpoint pipeline. All timing values are software-visible only.</summary>
+public sealed record EndpointSnapshot
+{
+    /// <summary>Exact endpoint ID.</summary>
+    public required string EndpointId { get; init; }
+    /// <summary>Display name.</summary>
+    public required string DisplayName { get; init; }
+    /// <summary>Pipeline state.</summary>
+    public required PipelineState State { get; init; }
+    /// <summary>Failure or fault reason, if any.</summary>
+    public string? Error { get; init; }
+    /// <summary>Format written to the render client (Windows converts rate/format via AUTOCONVERTPCM).</summary>
+    public AudioFormat? RenderFormat { get; init; }
+    /// <summary>Device buffer size in frames.</summary>
+    public int BufferFrames { get; init; }
+    /// <summary>Estimated (OS-reported) stream latency from GetStreamLatency, ms.</summary>
+    public double? EstimatedStreamLatencyMs { get; init; }
+    /// <summary>Frames written to the device (real audio and silence).</summary>
+    public long FramesDelivered { get; init; }
+    /// <summary>Real-audio frames read from the broadcast ring.</summary>
+    public long FramesRead { get; init; }
+    /// <summary>Silence frames rendered because the ring had no data (priming or underrun).</summary>
+    public long SilenceFrames { get; init; }
+    /// <summary>Ring starvation episodes while playing.</summary>
+    public long Underruns { get; init; }
+    /// <summary>Times this reader was lapped by the writer (slow reader).</summary>
+    public long Overruns { get; init; }
+    /// <summary>Frames skipped by overrun recovery.</summary>
+    public long DroppedFrames { get; init; }
+    /// <summary>Frames currently buffered for this reader in the ring.</summary>
+    public int RingBufferedFrames { get; init; }
+    /// <summary>Ring buffering target actually used by this reader (frames).</summary>
+    public int TargetLatencyFrames { get; init; }
+    /// <summary>Frames queued in the device buffer at the last render cycle.</summary>
+    public int DevicePaddingFrames { get; init; }
+    /// <summary>Device buffer requests that timed out.</summary>
+    public long WaitTimeouts { get; init; }
+    /// <summary>True when MMCSS registration succeeded (false is non-fatal).</summary>
+    public bool MmcssRegistered { get; init; }
+    /// <summary>Estimated device clock drift vs QPC (ppm), from IAudioClock; null until enough data.</summary>
+    public double? EstimatedDriftPpm { get; init; }
+}

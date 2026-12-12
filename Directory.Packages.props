@@ -1,0 +1,8 @@
+<Project>
+  <!-- Exact pins (D-011, D-024, D-026). New packages require an entry in docs/DECISIONS.md. -->
+  <ItemGroup>
+    <PackageVersion Include="NAudio.Core" Version="3.3.0" />
+    <PackageVersion Include="NAudio.Wasapi" Version="3.3.0" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+</Project>

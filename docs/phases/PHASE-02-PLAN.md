@@ -1,6 +1,6 @@
 # Phase 02 — Proof of Concept: implementation plan
 
-**Status: PLAN ONLY — not started. Requires explicit user approval.**
+**Status: EXECUTED in Phase 02** — see [PHASE-02.md](PHASE-02.md) for the actual implementation and deviations (D-026…D-032).
 Decisions: D-007…D-025. Evidence: `docs/research/`. Tests: `docs/TESTING.md`.
 
 ## 1. Objectives

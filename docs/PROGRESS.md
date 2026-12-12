@@ -3,46 +3,41 @@
 _Last updated: 2026-12-12_
 
 ## Current phase
-**Phase 01 — Research and Feasibility: COMPLETE (CONDITIONAL GO).** Awaiting explicit user approval to start Phase 02 (Proof of Concept).
+**Phase 02 — Proof of Concept: IMPLEMENTATION COMPLETE — HARDWARE VALIDATION PENDING.**
+Report: [phases/PHASE-02.md](phases/PHASE-02.md). Phase 03 is not started and needs explicit approval.
 
 ## Completed
-- **Phase 00** — initialization, committed as `07ad667`.
-- **Phase 01** — see [phases/PHASE-01.md](phases/PHASE-01.md):
-  - 16 research documents and the feasibility report;
-  - decisions D-007…D-025;
-  - hardware test matrix (~70 rows, all `PENDING`);
-  - Phase 02 plan;
-  - independent technical and QA reviews, with findings resolved;
+- **Phase 00** — initialization (`07ad667`).
+- **Phase 01** — research and feasibility, CONDITIONAL GO (`24bbec1`).
+- **Phase 02** (software) — console prototype `sonicast list | inspect | start | diagnose`:
+  - endpoint discovery; tone, process-loopback (EXCLUDE own process tree) and endpoint-loopback sources;
+  - bounded broadcast ring with independent readers; one WASAPI shared-mode pipeline per endpoint;
+  - feedback rules R1/R3/R4/R5/R7/R8; diagnostics (software timing, estimated drift/latency);
+  - automated tests incl. simulated N = 1…64; independent review (APPROVE WITH CHANGES, changes applied); QA acceptance check.
 
 ## Current tasks
-None. Waiting for the user's review and approval.
-
-## Remaining
-Phases 02–09 ([ROADMAP.md](ROADMAP.md)).
-
-## Manual actions required from the user (before Phase 02)
-1. **SDK (D-008).** Recommended: `winget install Microsoft.DotNet.SDK.10`, then `dotnet --list-sdks`. Alternative: keep SDK 11 and use `global.json` Option A.
-3. **Hardware for acceptance.** At least 2 endpoints for the test-tone check. For the system-capture check, add a third endpoint to serve as the Windows default (e.g. HDMI monitor or USB adapter), or accept `--allow-native` doubling.
-4. Optional, for Bluetooth validation: a second A2DP headphone (HW-BT-02). For larger groups: USB Bluetooth transmitter dongles (HW-BT-11).
+- Git checkpoint: one commit on `main` (`feat(audio): implement multi-endpoint audio proof of concept`).
+- Physical validation by the user: HW-POC-01, HW-POC-02 (commands in PHASE-02.md §9).
 
 ## Known blockers / risks
-| ID | Risk | Plan |
+| ID | Status | Next action |
 |---|---|---|
-| X-1 | Process-loopback EXCLUDE scope undocumented | HW-CAP-01 |
-| X-2 | Windows 11 + Intel SST multi-sink A2DP unknown | HW-BT-02, HW-BT-12 |
-| X-3 | SDK 11 → `net10.0-windows` not yet built | E-LIB-1 |
-| — | Some citations are secondary or community sources | Labelled in the research files |
-| — | 7 research files were only spot-checked by the reviewer | Re-review when those topics become implementation-relevant |
+| X-1 | Open — process-loopback scope on non-default endpoints | HW-CAP-01 |
+| X-2 | Open — second concurrent A2DP sink on Intel SST | HW-BT-02 / HW-BT-12 (needs a 2nd headphone) |
+| X-3 | Closed — SDK 10.0.405 builds `net10.0-windows` | — |
+| X-4 | Open — loopback vs endpoint volume | HW-CAP-03 (optional) |
+| X-5 | Deferred to Phase 04 — RATEADJUST | Phase 04 experiment |
+| — | Only 1 active render endpoint at test time; AirPods must be connected for HW-POC-01 | User |
 
-## Verification results (Phase 01) — desk/automated only
+## Verification results (Phase 02)
 | Check | Result |
 |---|---|
-| Environment re-verified (OS, PowerShell, Git, SDKs, runtimes, packs) | PASS |
-| Parent user-profile repository unmodified | PASS |
-| Sensitive data scan of `docs/` | PASS |
-| Research deliverables present | 16/16 + 2 phase files |
-| Independent review | APPROVE WITH CHANGES → changes applied |
-| Hardware tests | **None performed** (all `PENDING`) |
+| Debug + Release build with `-warnaserror` | PASS (0 warnings) |
+| Automated tests (non-hardware) | PASS — see PHASE-02.md §6.1 |
+| Hardware-trait tests (non-audible) | PASS 7/7 |
+| Simulated scalability N = 1…64 | PASS (simulated only) |
+| Independent review | APPROVE WITH CHANGES → applied |
+| Physical audio tests | **None performed** (PENDING) |
 
 ## Next recommended action
-The user reviews [research/FEASIBILITY-REPORT.md](research/FEASIBILITY-REPORT.md) and [phases/PHASE-02-PLAN.md](phases/PHASE-02-PLAN.md), completes the manual actions above, and explicitly approves Phase 02.
+The user runs HW-POC-01 and HW-POC-02 (PHASE-02.md §9) and reports the results; then decides on the Git checkpoint and on Phase 03.
