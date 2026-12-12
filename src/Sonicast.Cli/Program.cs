@@ -1,3 +1,4 @@
+using Sonicast.Audio.Windows;
 using Sonicast.Cli.Commands;
 
 namespace Sonicast.Cli;
@@ -10,12 +11,13 @@ internal static class Program
         try
         {
             parsed = ParsedArgs.Parse(args);
+            var backend = new WindowsAudioBackend();
             return parsed.Command switch
             {
-                "list" => ListCommand.Run(parsed),
-                "inspect" => InspectCommand.Run(parsed),
-                "start" => StartCommand.Run(parsed),
-                "diagnose" => DiagnoseCommand.Run(parsed),
+                "list" => ListCommand.Run(parsed, backend),
+                "inspect" => InspectCommand.Run(parsed, backend),
+                "start" => StartCommand.Run(parsed, backend),
+                "diagnose" => DiagnoseCommand.Run(parsed, backend),
                 "help" or "--help" or "-h" or "/?" => Help(ExitCodes.Ok),
                 _ => throw new UsageException($"Unknown command '{parsed.Command}'."),
             };

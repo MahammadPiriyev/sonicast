@@ -18,9 +18,9 @@ public sealed record EngineSnapshot
     public int RingCapacityFrames { get; init; }
     /// <summary>Total frames written to the ring.</summary>
     public long RingFramesWritten { get; init; }
-    /// <summary>Wall-clock time since start (QPC, measured software time).</summary>
+    /// <summary>Elapsed monotonic time since start.</summary>
     public TimeSpan Elapsed { get; init; }
-    /// <summary>Estimated source clock drift vs QPC (ppm), from frames produced over time.</summary>
+    /// <summary>Estimated source clock drift versus the monotonic host clock (ppm).</summary>
     public double? EstimatedSourceDriftPpm { get; init; }
     /// <summary>Selected target count.</summary>
     public int SelectedEndpoints { get; init; }

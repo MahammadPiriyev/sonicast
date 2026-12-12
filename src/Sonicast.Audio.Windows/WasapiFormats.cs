@@ -4,7 +4,7 @@ using NAudio.Wave;
 using Sonicast.Core.Audio;
 using Sonicast.Core.Endpoints;
 
-namespace Sonicast.Core.Windows;
+namespace Sonicast.Audio.Windows;
 
 /// <summary>Mapping helpers between NAudio/WASAPI types and Sonicast contract types.</summary>
 internal static class WasapiFormats

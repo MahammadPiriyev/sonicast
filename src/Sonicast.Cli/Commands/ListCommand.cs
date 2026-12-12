@@ -1,11 +1,11 @@
 using Sonicast.Core.Endpoints;
-using Sonicast.Core.Windows;
+using Sonicast.Audio.Windows;
 
 namespace Sonicast.Cli.Commands;
 
 internal static class ListCommand
 {
-    public static int Run(ParsedArgs args)
+    public static int Run(ParsedArgs args, WindowsAudioBackend backend)
     {
         var all = args.Has("all");
         var json = args.Has("json");
@@ -15,10 +15,10 @@ internal static class ListCommand
             throw new UsageException("'list' takes no positional arguments.");
         }
 
-        var resolver = new EndpointResolver(new WasapiEndpointCatalog());
+        var endpoints = backend.Endpoints.GetRenderEndpoints(includeInactive: true);
         var rows = new List<object>();
         var index = 0;
-        foreach (var e in resolver.All)
+        foreach (var e in endpoints)
         {
             var active = e.State == EndpointState.Active;
             if (!active && !all)
@@ -48,7 +48,7 @@ internal static class ListCommand
             return ExitCodes.Ok;
         }
 
-        if (resolver.All.Count == 0)
+        if (endpoints.Count == 0)
         {
             Console.WriteLine("No render endpoints found.");
             return ExitCodes.Ok;
@@ -56,7 +56,7 @@ internal static class ListCommand
 
         Console.WriteLine($"{"#",3}  {"short",-8}  {"state",-10}  {"default",-9}  {"transport",-14}  {"mix format",-40}  name");
         index = 0;
-        foreach (var e in resolver.All)
+        foreach (var e in endpoints)
         {
             var active = e.State == EndpointState.Active;
             if (!active && !all)

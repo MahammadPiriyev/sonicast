@@ -1,6 +1,6 @@
 using Sonicast.Cli;
 
-namespace Sonicast.Core.Tests.Cli;
+namespace Sonicast.Audio.Windows.Tests.Cli;
 
 public class ParsedArgsTests
 {

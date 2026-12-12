@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Sonicast.Core.Endpoints;
+using Sonicast.Audio.Windows;
 
 namespace Sonicast.Cli;
 
@@ -20,7 +20,7 @@ internal static class Output
 
     private static readonly JsonSerializerOptions Inline = new(Json) { WriteIndented = false };
 
-    public static string Flags(EndpointInfo e)
+    public static string Flags(WindowsEndpointInfo e)
     {
         var parts = new List<string>(3);
         if (e.IsDefaultConsole)

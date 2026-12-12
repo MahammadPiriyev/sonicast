@@ -13,7 +13,7 @@ public sealed record EndpointSnapshot
     public required PipelineState State { get; init; }
     /// <summary>Failure or fault reason, if any.</summary>
     public string? Error { get; init; }
-    /// <summary>Format written to the render client (Windows converts rate/format via AUTOCONVERTPCM).</summary>
+    /// <summary>Format written to the render sink.</summary>
     public AudioFormat? RenderFormat { get; init; }
     /// <summary>Device buffer size in frames.</summary>
     public int BufferFrames { get; init; }
@@ -39,8 +39,8 @@ public sealed record EndpointSnapshot
     public int DevicePaddingFrames { get; init; }
     /// <summary>Device buffer requests that timed out.</summary>
     public long WaitTimeouts { get; init; }
-    /// <summary>True when MMCSS registration succeeded (false is non-fatal).</summary>
-    public bool MmcssRegistered { get; init; }
-    /// <summary>Estimated device clock drift vs QPC (ppm), from IAudioClock; null until enough data.</summary>
+    /// <summary>True when the backend enabled real-time scheduling for the render thread.</summary>
+    public bool RealtimeSchedulingEnabled { get; init; }
+    /// <summary>Estimated device clock drift versus the monotonic host clock (ppm), or null until enough data.</summary>
     public double? EstimatedDriftPpm { get; init; }
 }

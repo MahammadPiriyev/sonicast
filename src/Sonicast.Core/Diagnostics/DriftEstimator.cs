@@ -3,17 +3,17 @@ using System.Diagnostics;
 namespace Sonicast.Core.Diagnostics;
 
 /// <summary>
-/// Estimates the drift of a stream clock (e.g. an endpoint's <c>IAudioClock</c> position) against QPC from
-/// (frames, QPC ticks) samples, using a least-squares slope over a sliding window.
+/// Estimates stream clock drift against a monotonic host clock using (frames, host ticks) samples
+/// and a least-squares slope over a sliding window.
 /// </summary>
 /// <remarks>
 /// <para>The result is an <b>estimate</b> of the software-visible clock rate, not an acoustic measurement:
 /// <c>DriftPpm = (frameRate / nominalSampleRate - 1) * 1e6</c>, positive when the stream clock runs fast
-/// relative to QPC.</para>
+/// relative to the host clock.</para>
 /// <para>Memory is bounded: at most <c>maxSamples</c> samples are kept in a preallocated circular window and
 /// the oldest is evicted first. <c>maxSamples</c> times the sampling interval must cover
 /// <c>minimumWindowSeconds</c>, otherwise <see cref="DriftPpm"/> stays null.</para>
-/// <para>A sample whose QPC value does not increase, or whose frame position goes backwards (stream reset or
+/// <para>A sample whose host timestamp does not increase, or whose frame position goes backwards (stream reset or
 /// device change), discards the window and starts a new one with that sample.</para>
 /// <para>Not thread safe: call from a single control thread (never from an audio thread).</para>
 /// </remarks>
@@ -66,7 +66,7 @@ public sealed class DriftEstimator
     public double WindowSeconds => _count < 2 ? 0 : (_ticks[Newest] - _ticks[_head]) / _ticksPerSecond;
 
     /// <summary>
-    /// ESTIMATED drift of the stream clock against QPC in ppm, or null until the window spans at least
+    /// ESTIMATED drift of the stream clock against the host clock in ppm, or null until the window spans at least
     /// <see cref="MinimumWindowSeconds"/>.
     /// </summary>
     public double? DriftPpm
@@ -87,14 +87,14 @@ public sealed class DriftEstimator
 
     /// <summary>Adds a sample. Control thread only.</summary>
     /// <param name="frames">Stream position in frames.</param>
-    /// <param name="qpcTicks">QPC timestamp of the position in <see cref="Stopwatch"/> ticks.</param>
-    public void AddSample(long frames, long qpcTicks)
+    /// <param name="hostTimestamp">Monotonic timestamp of the position in <see cref="Stopwatch"/> ticks.</param>
+    public void AddSample(long frames, long hostTimestamp)
     {
         _cacheValid = false;
         if (_count > 0)
         {
             int newest = Newest;
-            if (qpcTicks <= _ticks[newest] || frames < _frames[newest])
+            if (hostTimestamp <= _ticks[newest] || frames < _frames[newest])
             {
                 Reset();
             }
@@ -108,7 +108,7 @@ public sealed class DriftEstimator
 
         int slot = (_head + _count) % MaxSamples;
         _frames[slot] = frames;
-        _ticks[slot] = qpcTicks;
+        _ticks[slot] = hostTimestamp;
         _count++;
     }
 

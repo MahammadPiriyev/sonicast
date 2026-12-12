@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using Sonicast.Core.Audio;
 
-namespace Sonicast.Core.Windows;
+namespace Sonicast.Audio.Windows;
 
 /// <summary>Allocation-free conversion of interleaved capture samples to float32.</summary>
 internal static class SampleConverter

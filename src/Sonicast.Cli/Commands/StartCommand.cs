@@ -7,7 +7,7 @@ using Sonicast.Core.Endpoints;
 using Sonicast.Core.Engine;
 using Sonicast.Core.Rendering;
 using Sonicast.Core.Routing;
-using Sonicast.Core.Windows;
+using Sonicast.Audio.Windows;
 
 namespace Sonicast.Cli.Commands;
 
@@ -15,7 +15,7 @@ internal static class StartCommand
 {
     private const double DefaultToneSeconds = 10;
 
-    public static int Run(ParsedArgs args)
+    public static int Run(ParsedArgs args, WindowsAudioBackend backend)
     {
         var sourceText = args.Single("source") ?? throw new UsageException("--source is required (tone, process, or endpoint:<e>).");
         var targetTokens = args.Values("targets");
@@ -37,7 +37,7 @@ internal static class StartCommand
             throw new UsageException("--targets needs at least one endpoint.");
         }
 
-        var resolver = new EndpointResolver(new WasapiEndpointCatalog());
+        var resolver = new EndpointResolver(backend.Endpoints);
 
         // Source mode.
         SourceKind kind;
@@ -149,7 +149,7 @@ internal static class StartCommand
             duration ??= DefaultToneSeconds;
         }
 
-        using var engine = CreateEngine(kind, allowNative, sourceEndpoint, decision, gains, latencyMs, frequency, (float)amplitude);
+        using var engine = CreateEngine(backend, kind, allowNative, sourceEndpoint, decision, gains, latencyMs, frequency, (float)amplitude);
         using var cancel = new CancellationTokenSource();
         ConsoleCancelEventHandler onCancel = (_, e) =>
         {
@@ -165,7 +165,7 @@ internal static class StartCommand
         Console.CancelKeyPress += onCancel;
         try
         {
-            return RunEngine(engine, decision, duration, statsSeconds, cancel.Token);
+            return RunEngine(backend, engine, decision, duration, statsSeconds, cancel.Token);
         }
         finally
         {
@@ -182,6 +182,7 @@ internal static class StartCommand
         "CA2000:Dispose objects before losing scope",
         Justification = "Ownership transfers to SonicastEngine; the catch block disposes everything on failure.")]
     private static SonicastEngine CreateEngine(
+        WindowsAudioBackend backend,
         SourceKind kind,
         bool allowNative,
         EndpointInfo? sourceEndpoint,
@@ -197,7 +198,7 @@ internal static class StartCommand
         {
             foreach (var t in decision.Targets)
             {
-                sinks.Add(new WasapiRenderSink(t.Id, t.FriendlyName));
+                sinks.Add(backend.CreateRenderSink(t));
             }
 
             if (kind == SourceKind.Tone)
@@ -206,11 +207,11 @@ internal static class StartCommand
             }
             else if (kind == SourceKind.ProcessLoopback)
             {
-                source = new ProcessLoopbackSource();
+                source = backend.CreateProcessLoopback();
             }
             else
             {
-                source = new EndpointLoopbackSource(sourceEndpoint!.Id, sourceEndpoint.FriendlyName);
+                source = backend.CreateEndpointLoopback(sourceEndpoint!);
             }
 
             return new SonicastEngine(source, sinks, new EngineOptions
@@ -219,7 +220,6 @@ internal static class StartCommand
                 CapturedEndpointId = sourceEndpoint?.Id,
                 AllowNative = allowNative,
                 TargetLatencyMilliseconds = latencyMs,
-                RegisterMmcss = true,
                 Gains = gains,
             });
         }
@@ -236,6 +236,7 @@ internal static class StartCommand
     }
 
     private static int RunEngine(
+        WindowsAudioBackend backend,
         SonicastEngine engine,
         RoutingDecision decision,
         double? duration,
@@ -255,7 +256,7 @@ internal static class StartCommand
 
         var events = new ConcurrentQueue<(bool DefaultChanged, string? StateId, EndpointState State)>();
         // Notifications arrive on a COM thread; only enqueue there (no Core Audio calls in the callback).
-        using var notifications = new WasapiEndpointEvents();
+        using var notifications = backend.WatchEndpoints();
         notifications.DefaultRenderEndpointChanged += _ => events.Enqueue((true, null, EndpointState.Unknown));
         notifications.EndpointStateChanged += (id, state) => events.Enqueue((false, id, state));
 
@@ -273,7 +274,7 @@ internal static class StartCommand
         }
 
         // R5: close the gap between the validation snapshot and notification registration (review M2).
-        ApplyNativeRule(engine, announce: false);
+        ApplyNativeRule(backend, engine, announce: false);
         if (snapshot.CaptureFormat is { Channels: > 2 } cf)
         {
             Console.WriteLine($"WARNING: the source has {cf.Channels} channels; Phase 02 maps only front left/right " +
@@ -294,7 +295,7 @@ internal static class StartCommand
             {
                 if (ev.DefaultChanged)
                 {
-                    ApplyNativeRule(engine, announce: true);
+                    ApplyNativeRule(backend, engine, announce: true);
                 }
                 else if (ev.StateId is not null && decision.Targets.Any(t => string.Equals(t.Id, ev.StateId, StringComparison.OrdinalIgnoreCase)))
                 {
@@ -338,11 +339,11 @@ internal static class StartCommand
     /// Re-reads the Console and Multimedia default render endpoints on the control thread (never in the COM
     /// callback) and mutes/unmutes targets accordingly (R5, D-010).
     /// </summary>
-    private static void ApplyNativeRule(SonicastEngine engine, bool announce)
+    private static void ApplyNativeRule(WindowsAudioBackend backend, SonicastEngine engine, bool announce)
     {
         // Only the two role defaults are queried. On a failed query the previous mute state is kept: treating a
         // transient failure as "no native endpoint" would unmute and duplicate playback (review L-B).
-        if (!WasapiEndpointCatalog.TryGetNativeRenderEndpointIds(out var native))
+        if (!backend.TryGetNativeRenderEndpointIds(out var native))
         {
             Console.WriteLine("[R5] warning: could not read the Windows default outputs; keeping the current mute state.");
             return;
@@ -399,7 +400,7 @@ internal static class StartCommand
 
             Console.WriteLine($"  {Output.Truncate(e.DisplayName, 28),-28} {e.State,-11} delivered {e.FramesDelivered,9} read {e.FramesRead,9} silence {e.SilenceFrames,8} " +
                               $"underruns {e.Underruns,3} overruns {e.Overruns,3} dropped {e.DroppedFrames,6} ring {e.RingBufferedFrames,6} pad {e.DevicePaddingFrames,5} " +
-                              $"timeouts {e.WaitTimeouts,3} mmcss {(e.MmcssRegistered ? "y" : "n")} drift {Ppm(e.EstimatedDriftPpm)}");
+                              $"timeouts {e.WaitTimeouts,3} mmcss {(e.RealtimeSchedulingEnabled ? "y" : "n")} drift {Ppm(e.EstimatedDriftPpm)}");
             if (e.Error is not null)
             {
                 Console.WriteLine($"    error: {e.Error}");

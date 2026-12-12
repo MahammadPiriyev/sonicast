@@ -4,7 +4,7 @@ namespace Sonicast.Core.Rendering;
 
 /// <summary>
 /// One output endpoint's render client. Driven by exactly one pipeline thread after <see cref="Initialize"/>.
-/// Implemented by the WASAPI shared-mode sink; faked in tests. Methods other than
+/// Implemented by platform render backends. Methods other than
 /// <see cref="Initialize"/> and <see cref="IDisposable.Dispose"/> are called only from the pipeline thread
 /// and must not allocate.
 /// </summary>
@@ -26,15 +26,21 @@ public interface IRenderSink : IDisposable
     int BufferFrames { get; }
 
     /// <summary>
-    /// Opens the endpoint in shared mode for float32 at <paramref name="sampleRate"/>. Does not start playback.
+    /// Opens the endpoint for float32 at <paramref name="sampleRate"/> without starting playback.
     /// Throws on failure; the caller isolates the failure to this endpoint.
     /// </summary>
     void Initialize(int sampleRate);
 
+    /// <summary>
+    /// Prepares the calling render thread before the first write and reports whether real-time scheduling was enabled.
+    /// Unsupported scheduling or registration failure returns false. Release thread-local resources in <see cref="Stop"/>.
+    /// </summary>
+    bool PrepareRenderThread() => false;
+
     /// <summary>Starts the device stream (audible from here on).</summary>
     void Start();
 
-    /// <summary>Stops the device stream. Idempotent; must not throw.</summary>
+    /// <summary>Stops the stream and releases render-thread resources, even if playback never started. Idempotent; must not throw.</summary>
     void Stop();
 
     /// <summary>

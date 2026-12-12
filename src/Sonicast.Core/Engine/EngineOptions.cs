@@ -23,9 +23,6 @@ public sealed record EngineOptions
     /// <summary>Per-reader buffered latency target in milliseconds (jitter margin, not synchronization).</summary>
     public double TargetLatencyMilliseconds { get; init; } = 60;
 
-    /// <summary>Register render threads with MMCSS (real devices only).</summary>
-    public bool RegisterMmcss { get; init; }
-
     /// <summary>Optional per-endpoint gain in [0, 1], keyed by exact endpoint ID; default 1.</summary>
     public IReadOnlyDictionary<string, float> Gains { get; init; } = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
 

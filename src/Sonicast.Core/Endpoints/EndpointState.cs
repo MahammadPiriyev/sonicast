@@ -1,6 +1,6 @@
 namespace Sonicast.Core.Endpoints;
 
-/// <summary>Device state as reported by Windows (DEVICE_STATE_*).</summary>
+/// <summary>Device state reported by the backend.</summary>
 public enum EndpointState
 {
     /// <summary>Active and usable.</summary>

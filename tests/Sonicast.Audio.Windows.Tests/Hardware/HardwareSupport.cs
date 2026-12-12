@@ -1,8 +1,8 @@
 using Sonicast.Core.Audio;
 using Sonicast.Core.Endpoints;
-using Sonicast.Core.Windows;
+using Sonicast.Audio.Windows;
 
-namespace Sonicast.Core.Tests.Hardware;
+namespace Sonicast.Audio.Windows.Tests.Hardware;
 
 /// <summary>Shared helpers for real-device tests. Never exposes device names or IDs in output.</summary>
 internal static class HardwareSupport

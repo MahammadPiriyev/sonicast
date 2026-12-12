@@ -1,13 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>Exe</OutputType>
     <RootNamespace>Sonicast.Cli</RootNamespace>
     <AssemblyName>sonicast</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Sonicast.Core\Sonicast.Core.csproj" />
+    <ProjectReference Include="..\Sonicast.Audio.Windows\Sonicast.Audio.Windows.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="Sonicast.Core.Tests" />
+    <InternalsVisibleTo Include="Sonicast.Audio.Windows.Tests" />
   </ItemGroup>
 </Project>

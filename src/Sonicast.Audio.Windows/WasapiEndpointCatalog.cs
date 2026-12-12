@@ -2,7 +2,7 @@ using NAudio.CoreAudioApi;
 using Sonicast.Core.Audio;
 using Sonicast.Core.Endpoints;
 
-namespace Sonicast.Core.Windows;
+namespace Sonicast.Audio.Windows;
 
 /// <summary>
 /// <see cref="IEndpointCatalog"/> over NAudio's <c>MMDeviceEnumerator</c> (IMMDeviceEnumerator).
@@ -12,7 +12,11 @@ namespace Sonicast.Core.Windows;
 public sealed class WasapiEndpointCatalog : IEndpointCatalog
 {
     /// <inheritdoc />
-    public IReadOnlyList<EndpointInfo> GetRenderEndpoints(bool includeInactive)
+    IReadOnlyList<EndpointInfo> IEndpointCatalog.GetRenderEndpoints(bool includeInactive) =>
+        GetRenderEndpoints(includeInactive);
+
+    /// <summary>Returns the portable endpoint data together with Windows-specific diagnostic metadata.</summary>
+    public IReadOnlyList<WindowsEndpointInfo> GetRenderEndpoints(bool includeInactive)
     {
         using var enumerator = new MMDeviceEnumerator();
         var defaultConsole = TryGetDefaultId(enumerator, Role.Console);
@@ -20,7 +24,7 @@ public sealed class WasapiEndpointCatalog : IEndpointCatalog
         var defaultComms = TryGetDefaultId(enumerator, Role.Communications);
 
         var state = includeInactive ? DeviceState.All : DeviceState.Active;
-        var result = new List<EndpointInfo>();
+        var result = new List<WindowsEndpointInfo>();
         using (var collection = enumerator.EnumerateAudioEndPoints(DataFlow.Render, state))
         {
             for (var i = 0; i < collection.Count; i++)
@@ -48,7 +52,7 @@ public sealed class WasapiEndpointCatalog : IEndpointCatalog
         return result;
     }
 
-    private static EndpointInfo? Describe(MMDevice device, string? defConsole, string? defMultimedia, string? defComms)
+    private static WindowsEndpointInfo? Describe(MMDevice device, string? defConsole, string? defMultimedia, string? defComms)
     {
         string id;
         try
@@ -64,17 +68,17 @@ public sealed class WasapiEndpointCatalog : IEndpointCatalog
         var formFactor = EndpointProperties.ReadFormFactor(device);
         var (transport, evidence) = EndpointProperties.InferTransport(formFactor, EndpointProperties.ReadEnumeratorName(device));
 
-        return new EndpointInfo
+        return new WindowsEndpointInfo(
+            string.Equals(id, defConsole, StringComparison.Ordinal),
+            string.Equals(id, defMultimedia, StringComparison.Ordinal),
+            string.Equals(id, defComms, StringComparison.Ordinal),
+            EndpointProperties.ReadContainerId(device))
         {
             Id = id,
             FriendlyName = SafeFriendlyName(device),
             State = state,
-            IsDefaultConsole = string.Equals(id, defConsole, StringComparison.Ordinal),
-            IsDefaultMultimedia = string.Equals(id, defMultimedia, StringComparison.Ordinal),
-            IsDefaultCommunications = string.Equals(id, defComms, StringComparison.Ordinal),
             MixFormat = state == EndpointState.Active ? TryReadMixFormat(device) : null,
             FormFactor = formFactor is { } ff ? EndpointProperties.FormFactorName(ff) : null,
-            ContainerId = EndpointProperties.ReadContainerId(device),
             Transport = transport,
             TransportEvidence = evidence,
         };

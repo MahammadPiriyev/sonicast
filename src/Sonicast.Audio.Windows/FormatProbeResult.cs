@@ -1,4 +1,4 @@
-namespace Sonicast.Core.Windows;
+namespace Sonicast.Audio.Windows;
 
 /// <summary>Outcome of probing one sample rate on one endpoint with <see cref="FormatProbe"/> (never audible).</summary>
 /// <param name="SampleRate">Requested sample rate.</param>

@@ -5,7 +5,7 @@ namespace Sonicast.Core.Capture;
 
 /// <summary>
 /// Generates a safe, low-amplitude sine test tone in the canonical format. The producer thread is paced by the
-/// QPC clock (Stopwatch) and writes small blocks so readers stay fed. A short fade-in avoids a start click.
+/// monotonic host clock (Stopwatch) and writes small blocks so readers stay fed. A short fade-in avoids a start click.
 /// Playback only happens when the engine renders it; constructing or initializing this source is silent.
 /// </summary>
 public sealed class ToneSource : IAudioSource

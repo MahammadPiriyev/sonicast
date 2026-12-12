@@ -1,6 +1,6 @@
 namespace Sonicast.Core.Endpoints;
 
-/// <summary>Enumerates Windows render endpoints. Implemented over WASAPI/MMDevice; faked in tests.</summary>
+/// <summary>Enumerates the backend's render endpoints.</summary>
 public interface IEndpointCatalog
 {
     /// <summary>

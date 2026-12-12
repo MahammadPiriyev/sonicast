@@ -1,7 +1,7 @@
 using Sonicast.Core.Audio;
-using Sonicast.Core.Windows;
+using Sonicast.Audio.Windows;
 
-namespace Sonicast.Core.Tests.Hardware;
+namespace Sonicast.Audio.Windows.Tests.Hardware;
 
 /// <summary>Deterministic converter tests (not hardware; lives here because of file ownership).</summary>
 public sealed class SampleConverterTests

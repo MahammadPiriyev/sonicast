@@ -81,6 +81,12 @@ public sealed class FakeRenderSink : IRenderSink
     /// <summary>When true, <see cref="Initialize"/> throws (endpoint unavailable).</summary>
     public bool FailOnInitialize { get; set; }
 
+    /// <summary>Optional callback to observe render-thread preparation in lifecycle tests.</summary>
+    public Func<bool>? OnPrepareRenderThread { get; set; }
+
+    /// <summary>Optional callback to observe render-thread cleanup in lifecycle tests.</summary>
+    public Action? OnStop { get; set; }
+
     /// <summary>When set, the sink reports this sample rate instead of the requested one (format mismatch).</summary>
     public int? ReportedSampleRateOverride { get; set; }
 
@@ -187,6 +193,9 @@ public sealed class FakeRenderSink : IRenderSink
     }
 
     /// <inheritdoc />
+    public bool PrepareRenderThread() => OnPrepareRenderThread?.Invoke() ?? false;
+
+    /// <inheritdoc />
     public void Start()
     {
         Interlocked.Increment(ref _startCount);
@@ -194,7 +203,11 @@ public sealed class FakeRenderSink : IRenderSink
     }
 
     /// <inheritdoc />
-    public void Stop() => Interlocked.Increment(ref _stopCount);
+    public void Stop()
+    {
+        OnStop?.Invoke();
+        Interlocked.Increment(ref _stopCount);
+    }
 
     /// <inheritdoc />
     public bool WaitForBufferRequest(int timeoutMilliseconds)

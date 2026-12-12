@@ -24,6 +24,50 @@ public class EngineFailureIsolationTests
         Assert.False(rig.Engine.IsDead);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void RenderThreadPreparesBeforePrefillAndCleansUpOnTheSameThread(bool schedulingEnabled, bool failPrefill)
+    {
+        using var rig = new EngineRig(2);
+        var sink = rig.Sinks[0];
+        if (failPrefill)
+        {
+            sink.ThrowAfterNWrites = 0;
+        }
+
+        var prepareThread = 0;
+        var stopThread = 0;
+        var writesAtPrepare = -1L;
+        sink.OnPrepareRenderThread = () =>
+        {
+            writesAtPrepare = sink.WriteCalls;
+            prepareThread = Environment.CurrentManagedThreadId;
+            return schedulingEnabled;
+        };
+        sink.OnStop = () => stopThread = Environment.CurrentManagedThreadId;
+
+        Assert.Equal(EngineStartResult.Started, rig.Start());
+        if (failPrefill)
+        {
+            Poll.UntilOrFail(() => rig.Engine!.Pipelines[0].State == PipelineState.Faulted, "prefill failure");
+            Assert.Equal(0, sink.StartCount);
+            rig.WaitAllAudible([rig.Sinks[1]]);
+        }
+        else
+        {
+            rig.WaitAllAudible();
+        }
+
+        Assert.Equal(schedulingEnabled, rig.Engine!.GetSnapshot().Endpoints[0].RealtimeSchedulingEnabled);
+        Assert.Empty(rig.Engine.Stop());
+        Assert.Equal(0, writesAtPrepare);
+        Assert.NotEqual(0, prepareThread);
+        Assert.NotEqual(Environment.CurrentManagedThreadId, prepareThread);
+        Assert.Equal(prepareThread, stopThread);
+        Assert.Equal(1, sink.DisposeCount);
+    }
+
     [Fact]
     public void SinkFailingInitialize_OthersStart_AndErrorIsReported()
     {

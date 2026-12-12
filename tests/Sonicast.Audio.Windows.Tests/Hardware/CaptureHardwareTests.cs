@@ -1,6 +1,6 @@
-using Sonicast.Core.Capture;
+using Sonicast.Audio.Windows;
 
-namespace Sonicast.Core.Tests.Hardware;
+namespace Sonicast.Audio.Windows.Tests.Hardware;
 
 [Trait("Category", "Hardware")]
 public sealed class CaptureHardwareTests

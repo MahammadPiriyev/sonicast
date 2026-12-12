@@ -2,7 +2,7 @@ using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using Sonicast.Core.Audio;
 
-namespace Sonicast.Core.Windows;
+namespace Sonicast.Audio.Windows;
 
 /// <summary>
 /// Non-audible format experiment for the <c>diagnose</c> command: for each sample rate a fresh shared-mode

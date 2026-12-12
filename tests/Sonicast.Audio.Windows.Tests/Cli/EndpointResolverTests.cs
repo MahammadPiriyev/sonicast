@@ -1,7 +1,7 @@
 using Sonicast.Cli;
 using Sonicast.Core.Endpoints;
 
-namespace Sonicast.Core.Tests.Cli;
+namespace Sonicast.Audio.Windows.Tests.Cli;
 
 public class EndpointResolverTests
 {

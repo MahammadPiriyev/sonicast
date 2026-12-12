@@ -47,6 +47,9 @@ public sealed class FakeAudioSource : IAudioSource
     public string Description => "[FAKE] " + _tone.Description;
 
     /// <inheritdoc />
+    public string? CapturedEndpointId { get; init; }
+
+    /// <inheritdoc />
     public AudioFormat Format => _tone.Format;
 
     /// <inheritdoc />

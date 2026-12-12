@@ -1,7 +1,7 @@
 using NAudio.CoreAudioApi;
 using Sonicast.Core.Endpoints;
 
-namespace Sonicast.Core.Windows;
+namespace Sonicast.Audio.Windows;
 
 /// <summary>
 /// <see cref="IEndpointEvents"/> over NAudio 3.3.0's <see cref="MMDeviceNotificationClient"/> (created with

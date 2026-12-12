@@ -5,20 +5,17 @@ namespace Sonicast.Core.Tests.Routing;
 
 public class RoutingValidatorTests
 {
-    private static readonly Guid BuiltIn = new("00000000-0000-0000-ffff-ffffffffffff");
-    private static readonly Guid DeviceA = new("11111111-1111-1111-1111-111111111111");
-    private static readonly Guid DeviceB = new("22222222-2222-2222-2222-222222222222");
+    private const string DeviceA = "device-a";
+    private const string DeviceB = "device-b";
 
     private static EndpointInfo Ep(string id, string name = "Device", EndpointState state = EndpointState.Active,
-        bool console = false, bool multimedia = false, bool comms = false, Guid? container = null) => new()
+        bool native = false, string? group = null) => new()
         {
             Id = id,
             FriendlyName = name,
             State = state,
-            IsDefaultConsole = console,
-            IsDefaultMultimedia = multimedia,
-            IsDefaultCommunications = comms,
-            ContainerId = container,
+            IsNative = native,
+            DeviceGroupId = group,
         };
 
     private static RoutingDecision Validate(SourceKind kind, string? sourceId, string[] targets, bool allowNative,
@@ -58,20 +55,17 @@ public class RoutingValidatorTests
     [Fact]
     public void EndpointLoopback_AllowsNativeTarget_BecauseR3IsProcessLoopbackOnly()
     {
-        var d = Validate(SourceKind.EndpointLoopback, "a", ["b"], false, Ep("a"), Ep("b", console: true));
+        var d = Validate(SourceKind.EndpointLoopback, "a", ["b"], false, Ep("a"), Ep("b", native: true));
 
         Assert.True(d.IsValid);
         Assert.Empty(d.Warnings);
     }
 
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public void R3_ProcessLoopback_RejectsNative_WithoutAllowNative(bool console, bool multimedia)
+    [Fact]
+    public void R3_ProcessLoopback_RejectsNative_WithoutAllowNative()
     {
         var d = Validate(SourceKind.ProcessLoopback, null, ["a", "b"], false,
-            Ep("a", console: console, multimedia: multimedia), Ep("b"));
+            Ep("a", native: true), Ep("b"));
 
         Assert.False(d.IsValid);
         Assert.Contains(d.Errors, e => e.StartsWith("R3", StringComparison.Ordinal));
@@ -81,7 +75,7 @@ public class RoutingValidatorTests
     [Fact]
     public void R3_ProcessLoopback_AcceptsNativeWithWarning_WhenAllowNative()
     {
-        var d = Validate(SourceKind.ProcessLoopback, null, ["a", "b"], true, Ep("a", console: true), Ep("b"));
+        var d = Validate(SourceKind.ProcessLoopback, null, ["a", "b"], true, Ep("a", native: true), Ep("b"));
 
         Assert.True(d.IsValid);
         Assert.Equal(2, d.Targets.Count);
@@ -89,18 +83,9 @@ public class RoutingValidatorTests
     }
 
     [Fact]
-    public void R3_CommunicationsDefaultOnly_IsNotNative()
-    {
-        var d = Validate(SourceKind.ProcessLoopback, null, ["a"], false, Ep("a", comms: true));
-
-        Assert.True(d.IsValid);
-        Assert.Empty(d.Warnings);
-    }
-
-    [Fact]
     public void Tone_AllowsNativeTarget_WithoutWarning()
     {
-        var d = Validate(SourceKind.Tone, null, ["a"], false, Ep("a", console: true, multimedia: true));
+        var d = Validate(SourceKind.Tone, null, ["a"], false, Ep("a", native: true));
 
         Assert.True(d.IsValid);
         Assert.Empty(d.Warnings);
@@ -108,33 +93,23 @@ public class RoutingValidatorTests
     }
 
     [Fact]
-    public void R4_SiblingContainer_WarnsButIsValid()
+    public void R4_SiblingDeviceGroup_WarnsButIsValid()
     {
         var d = Validate(SourceKind.EndpointLoopback, "a", ["b"], false,
-            Ep("a", container: DeviceA), Ep("b", container: DeviceA));
+            Ep("a", group: DeviceA), Ep("b", group: DeviceA));
 
         Assert.True(d.IsValid);
         Assert.Contains(d.Warnings, w => w.StartsWith("R4", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void R4_BuiltInContainer_NeverWarns()
-    {
-        var d = Validate(SourceKind.EndpointLoopback, "a", ["b"], false,
-            Ep("a", container: BuiltIn), Ep("b", container: BuiltIn));
-
-        Assert.True(d.IsValid);
-        Assert.Empty(d.Warnings);
-    }
-
-    [Fact]
-    public void R4_DifferentOrMissingContainers_DoNotWarn()
+    public void R4_DifferentOrMissingDeviceGroups_DoNotWarn()
     {
         var different = Validate(SourceKind.EndpointLoopback, "a", ["b"], false,
-            Ep("a", container: DeviceA), Ep("b", container: DeviceB));
+            Ep("a", group: DeviceA), Ep("b", group: DeviceB));
         var missing = Validate(SourceKind.EndpointLoopback, "a", ["b"], false, Ep("a"), Ep("b"));
         var targetMissing = Validate(SourceKind.EndpointLoopback, "a", ["b"], false,
-            Ep("a", container: DeviceA), Ep("b"));
+            Ep("a", group: DeviceA), Ep("b"));
 
         Assert.Empty(different.Warnings);
         Assert.Empty(missing.Warnings);

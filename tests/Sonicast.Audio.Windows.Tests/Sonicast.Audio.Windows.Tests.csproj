@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="..\..\src\Sonicast.Audio.Windows\Sonicast.Audio.Windows.csproj" />
+    <ProjectReference Include="..\..\src\Sonicast.Cli\Sonicast.Cli.csproj" />
+  </ItemGroup>
+</Project>

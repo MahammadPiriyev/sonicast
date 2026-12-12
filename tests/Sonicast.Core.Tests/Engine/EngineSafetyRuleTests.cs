@@ -28,6 +28,42 @@ public class EngineSafetyRuleTests
         Assert.Equal(0, rig.Sinks[1].FramesWritten);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("fake:0")]
+    public void R1_SourceIdentityProtectsCaptureWhenCallerOmitsOrSuppliesDifferentId(string? configuredId)
+    {
+        var options = new EngineOptions { SourceKind = SourceKind.EndpointLoopback, CapturedEndpointId = configuredId };
+        var source = new FakeAudioSource { CapturedEndpointId = "FAKE:1" };
+        using var rig = new EngineRig(3, options, source);
+
+        Assert.Equal(EngineStartResult.Started, rig.Start());
+        Assert.StartsWith("R1", rig.Engine!.Pipelines[1].Error);
+        Assert.Equal(0, rig.Sinks[1].InitializeCount);
+        if (configuredId is not null)
+        {
+            Assert.Equal(0, rig.Sinks[0].InitializeCount);
+        }
+
+        rig.WaitAllAudible([rig.Sinks[2]]);
+    }
+
+    [Fact]
+    public void R1_EndpointLoopbackWithoutIdentity_FailsBeforeAnySinkOpens()
+    {
+        using var rig = new EngineRig(2, new EngineOptions { SourceKind = SourceKind.EndpointLoopback });
+
+        Assert.Equal(EngineStartResult.CaptureFailed, rig.Start());
+        Assert.Contains("R1", rig.Engine!.GetSnapshot().SourceFault, StringComparison.Ordinal);
+        Assert.Equal(0, rig.Source.StartCount);
+        Assert.Equal(1, rig.Source.DisposeCount);
+        Assert.All(rig.Sinks, sink =>
+        {
+            Assert.Equal(0, sink.InitializeCount);
+            Assert.Equal(1, sink.DisposeCount);
+        });
+    }
+
     [Fact]
     public void R5_NativeSet_MutesTargetsMatchingEitherRole_AndUnmutesWhenCleared()
     {

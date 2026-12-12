@@ -1,7 +1,7 @@
 using NAudio.CoreAudioApi;
 using Sonicast.Core.Audio;
 
-namespace Sonicast.Core.Windows;
+namespace Sonicast.Audio.Windows;
 
 /// <summary>
 /// Event-driven capture thread shared by the endpoint-loopback and process-loopback sources. Takes ownership of an

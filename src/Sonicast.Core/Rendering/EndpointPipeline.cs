@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using Sonicast.Core.Buffers;
 using Sonicast.Core.Diagnostics;
-using Sonicast.Core.Windows;
 
 namespace Sonicast.Core.Rendering;
 
@@ -23,7 +22,7 @@ public sealed class EndpointPipeline : IDisposable
     private Thread? _thread;
     private volatile bool _stopRequested;
     private volatile bool _muted;
-    private volatile bool _mmcss;
+    private volatile bool _realtimeSchedulingEnabled;
     private int _state = (int)PipelineState.Created;  // Volatile/Interlocked access only
     private string? _error;
     private long _framesDelivered;
@@ -33,7 +32,7 @@ public sealed class EndpointPipeline : IDisposable
     // Timing sample published by the render thread with a sequence counter (odd = write in progress).
     private long _timingSeq;
     private long _timingFrames;
-    private long _timingQpc;
+    private long _timingTimestamp;
     private long _lastTimingSeqConsumed = -1;
     private int _targetLatencyFrames;
     private bool _disposed;
@@ -157,10 +156,10 @@ public sealed class EndpointPipeline : IDisposable
             _drift = new DriftEstimator(_sink.Format.SampleRate);
         }
 
-        if (_drift is not null && TryReadTiming(out var frames, out var qpc, out var seq) && seq != _lastTimingSeqConsumed)
+        if (_drift is not null && TryReadTiming(out var frames, out var timestamp, out var seq) && seq != _lastTimingSeqConsumed)
         {
             _lastTimingSeqConsumed = seq;
-            _drift.AddSample(frames, qpc);
+            _drift.AddSample(frames, timestamp);
         }
 
         var drift = _drift?.DriftPpm;
@@ -184,7 +183,7 @@ public sealed class EndpointPipeline : IDisposable
             DevicePaddingFrames = Volatile.Read(ref _lastPadding),
             TargetLatencyFrames = _targetLatencyFrames,
             WaitTimeouts = Interlocked.Read(ref _waitTimeouts),
-            MmcssRegistered = _mmcss,
+            RealtimeSchedulingEnabled = _realtimeSchedulingEnabled,
             EstimatedDriftPpm = drift,
         };
     }
@@ -204,14 +203,9 @@ public sealed class EndpointPipeline : IDisposable
 
     private void Run()
     {
-        var mmcssHandle = IntPtr.Zero;
         try
         {
-            if (_options.RegisterMmcss)
-            {
-                mmcssHandle = Mmcss.TryRegister("Audio", out _);
-                _mmcss = mmcssHandle != IntPtr.Zero;
-            }
+            _realtimeSchedulingEnabled = _sink.PrepareRenderThread();
 
             // Pre-fill the device buffer with silence before Start to avoid an initial glitch.
             var prefill = _sink.GetWritableFrames();
@@ -234,10 +228,6 @@ public sealed class EndpointPipeline : IDisposable
         finally
         {
             _sink.Stop();
-            if (mmcssHandle != IntPtr.Zero)
-            {
-                Mmcss.Revert(mmcssHandle);
-            }
         }
     }
 
@@ -299,27 +289,27 @@ public sealed class EndpointPipeline : IDisposable
                 nextTiming = now + timingInterval;
                 if (_sink.TryGetTiming(out var timing))
                 {
-                    PublishTiming(timing.DevicePositionFrames, timing.QpcTicks);
+                    PublishTiming(timing.DevicePositionFrames, timing.HostTimestamp);
                 }
             }
         }
     }
 
-    private void PublishTiming(long frames, long qpc)
+    private void PublishTiming(long frames, long timestamp)
     {
         Interlocked.Increment(ref _timingSeq);          // odd: write in progress
         Volatile.Write(ref _timingFrames, frames);
-        Volatile.Write(ref _timingQpc, qpc);
+        Volatile.Write(ref _timingTimestamp, timestamp);
         Interlocked.Increment(ref _timingSeq);          // even: stable
     }
 
-    private bool TryReadTiming(out long frames, out long qpc, out long seq)
+    private bool TryReadTiming(out long frames, out long timestamp, out long seq)
     {
         for (var attempt = 0; attempt < 4; attempt++)
         {
             var before = Interlocked.Read(ref _timingSeq);
             frames = Volatile.Read(ref _timingFrames);
-            qpc = Volatile.Read(ref _timingQpc);
+            timestamp = Volatile.Read(ref _timingTimestamp);
             var after = Interlocked.Read(ref _timingSeq);
             if (before == after && (before & 1) == 0 && before > 0)
             {
@@ -328,7 +318,7 @@ public sealed class EndpointPipeline : IDisposable
             }
         }
 
-        frames = qpc = seq = 0;
+        frames = timestamp = seq = 0;
         return false;
     }
 

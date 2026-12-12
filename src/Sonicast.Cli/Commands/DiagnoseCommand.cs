@@ -1,9 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using Sonicast.Core.Capture;
 using Sonicast.Core.Endpoints;
-using Sonicast.Core.Windows;
+using Sonicast.Audio.Windows;
 
 namespace Sonicast.Cli.Commands;
 
@@ -15,7 +14,7 @@ internal static class DiagnoseCommand
 {
     private static readonly int[] ProbeRates = [44100, 48000, 96000];
 
-    public static int Run(ParsedArgs args)
+    public static int Run(ParsedArgs args, WindowsAudioBackend backend)
     {
         var json = args.Has("json");
         var captureSeconds = args.Number("capture-seconds", 0.5, 120);
@@ -33,8 +32,8 @@ internal static class DiagnoseCommand
         }
 
         var os = Environment.OSVersion.Version;
-        var processLoopbackSupported = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348);
-        var resolver = new EndpointResolver(new WasapiEndpointCatalog());
+        var processLoopbackSupported = backend.ProcessLoopbackSupported;
+        var resolver = new EndpointResolver(backend.Endpoints);
 
         var probes = new List<object>();
         var probeResults = new List<IReadOnlyList<FormatProbeResult>>();
@@ -42,7 +41,7 @@ internal static class DiagnoseCommand
         foreach (var e in resolver.Active)
         {
             index++;
-            var results = FormatProbe.Probe(e.Id, ProbeRates);
+            var results = backend.ProbeFormats(e.Id, ProbeRates);
             probeResults.Add(results);
             probes.Add(new { index, shortId = EndpointSelector.ShortId(e.Id), name = e.FriendlyName, mixFormat = e.MixFormat?.ToString(), results });
         }
@@ -51,7 +50,7 @@ internal static class DiagnoseCommand
         var exit = ExitCodes.Ok;
         if (captureSeconds is { } seconds)
         {
-            (capture, exit) = ProbeCapture(seconds, processLoopbackSupported);
+            (capture, exit) = ProbeCapture(seconds, backend);
         }
 
         var transports = resolver.All.GroupBy(e => e.Transport).ToDictionary(g => g.Key.ToString(), g => g.Count());
@@ -64,7 +63,7 @@ internal static class DiagnoseCommand
                 runtime = RuntimeInformation.FrameworkDescription,
                 architecture = RuntimeInformation.ProcessArchitecture.ToString(),
                 processLoopbackSupported,
-                processLoopbackMinimumBuild = 20348,
+                processLoopbackMinimumBuild = WindowsAudioBackend.ProcessLoopbackMinimumBuild,
             },
             endpoints = new
             {
@@ -126,16 +125,16 @@ internal static class DiagnoseCommand
         return exit;
     }
 
-    private static (object Result, int Exit) ProbeCapture(double seconds, bool supported)
+    private static (object Result, int Exit) ProbeCapture(double seconds, WindowsAudioBackend backend)
     {
-        if (!supported)
+        if (!backend.ProcessLoopbackSupported)
         {
             return (new { error = "process loopback not supported on this Windows build" }, ExitCodes.CaptureFailure);
         }
 
         try
         {
-            using var source = new ProcessLoopbackSource();
+            using var source = backend.CreateProcessLoopback();
             source.Initialize();
             var meter = new LevelMeter(source.Format.Channels);
             var clock = Stopwatch.StartNew();

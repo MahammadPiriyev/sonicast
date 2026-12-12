@@ -1,7 +1,7 @@
 using NAudio.CoreAudioApi;
-using Sonicast.Core.Capture;
+using Sonicast.Audio.Windows;
 
-namespace Sonicast.Core.Tests.Hardware;
+namespace Sonicast.Audio.Windows.Tests.Hardware;
 
 /// <summary>Rule R2 guard tests (deterministic, no device access; lives here because of file ownership).</summary>
 public sealed class ProcessLoopbackGuardTests

@@ -1,10 +1,10 @@
-using Sonicast.Core.Windows;
+using Sonicast.Audio.Windows;
 
 namespace Sonicast.Cli.Commands;
 
 internal static class InspectCommand
 {
-    public static int Run(ParsedArgs args)
+    public static int Run(ParsedArgs args, WindowsAudioBackend backend)
     {
         var json = args.Has("json");
         var token = args.Single("endpoint") ?? (args.Positionals.Count == 1 ? args.Positionals[0] : null);
@@ -14,13 +14,14 @@ internal static class InspectCommand
             throw new UsageException("'inspect' needs one endpoint: sonicast inspect <endpoint> (or --endpoint <endpoint>).");
         }
 
-        var resolver = new EndpointResolver(new WasapiEndpointCatalog());
-        if (!resolver.TryResolve(token, out var e, out var error))
+        var resolver = new EndpointResolver(backend.Endpoints);
+        if (!resolver.TryResolve(token, out var endpoint, out var error))
         {
             Console.Error.WriteLine("error: " + error);
             return ExitCodes.InvalidRouting;
         }
 
+        var e = (WindowsEndpointInfo)endpoint;
         if (json)
         {
             Output.WriteJson(new

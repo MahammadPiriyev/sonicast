@@ -140,21 +140,29 @@ public class EngineLifecycleTests(ITestOutputHelper output)
         }
 
         var (threadsAfter, handlesAfter) = Measure();
+        var handlesReport = "unavailable";
+        if (handlesBefore is int before && handlesAfter is int after)
+        {
+            handlesReport = string.Create(CultureInfo.InvariantCulture, $"{before}->{after}");
+            Assert.True(after <= (before * 1.05) + 10, $"handle leak: {handlesReport}");
+        }
+
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"SIMULATED {cycles} start/stop cycles (3 sinks): threads {threadsBefore}->{threadsAfter}, handles {handlesBefore}->{handlesAfter}"));
+            $"SIMULATED {cycles} start/stop cycles (3 sinks): threads {threadsBefore}->{threadsAfter}, handles {handlesReport}"));
 
         // Plan acceptance: handle count within +-5 % of baseline (plus a few for runtime noise); threads within a small constant.
         Assert.True(threadsAfter <= threadsBefore + 3, $"thread leak: {threadsBefore} -> {threadsAfter}");
-        Assert.True(handlesAfter <= (handlesBefore * 1.05) + 10, $"handle leak: {handlesBefore} -> {handlesAfter}");
 
-        static (int Threads, int Handles) Measure()
+        static (int Threads, int? Handles) Measure()
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
             Thread.Sleep(100);   // let exited threads be reaped by the OS; a measurement settle, not synchronization
             using var p = Process.GetCurrentProcess();
-            return (p.Threads.Count, p.HandleCount);
+            // .NET supplies a handle or file-descriptor count on Windows and Linux.
+            var handles = OperatingSystem.IsWindows() || OperatingSystem.IsLinux() ? (int?)p.HandleCount : null;
+            return (p.Threads.Count, handles);
         }
 
         static void RunCycle(int sinks)

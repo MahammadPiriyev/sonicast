@@ -3,9 +3,8 @@ using System.Text;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using Sonicast.Core.Audio;
-using Sonicast.Core.Windows;
 
-namespace Sonicast.Core.Capture;
+namespace Sonicast.Audio.Windows;
 
 /// <summary>
 /// Process loopback in PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE with Sonicast's own PID as the target:
@@ -69,9 +68,9 @@ public sealed class ProcessLoopbackSource : IAudioSource
     public void Initialize()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348))
+        if (!WindowsAudioBackend.IsProcessLoopbackSupported)
         {
-            throw new PlatformNotSupportedException("Process loopback requires Windows 10.0.20348 or later.");
+            throw new PlatformNotSupportedException($"Process loopback requires Windows 10.0.{WindowsAudioBackend.ProcessLoopbackMinimumBuild} or later.");
         }
 
         if (_loop is not null)

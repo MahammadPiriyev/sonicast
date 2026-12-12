@@ -4,7 +4,7 @@ using NAudio.Wave;
 using Sonicast.Core.Audio;
 using Sonicast.Core.Rendering;
 
-namespace Sonicast.Core.Windows;
+namespace Sonicast.Audio.Windows;
 
 /// <summary>
 /// Shared-mode, event-driven WASAPI render client for one endpoint (<see cref="IRenderSink"/>), built on NAudio
@@ -33,6 +33,7 @@ public sealed class WasapiRenderSink : IRenderSink
     private int _blockAlign;
     private int _sampleRate;
     private ulong _clockFrequency;
+    private IntPtr _mmcssHandle;
     private bool _started;
     private bool _disposed;
 
@@ -120,6 +121,17 @@ public sealed class WasapiRenderSink : IRenderSink
     }
 
     /// <inheritdoc />
+    public bool PrepareRenderThread()
+    {
+        if (_mmcssHandle == IntPtr.Zero)
+        {
+            _mmcssHandle = Mmcss.TryRegister("Audio", out _);
+        }
+
+        return _mmcssHandle != IntPtr.Zero;
+    }
+
+    /// <inheritdoc />
     /// <remarks>
     /// Audible from here on. The pipeline should write an initial buffer (silence or data) before calling this to
     /// avoid an immediate underrun.
@@ -145,6 +157,12 @@ public sealed class WasapiRenderSink : IRenderSink
         catch (Exception)
         {
             // Idempotent and non-throwing by contract (device may already be invalidated).
+        }
+        finally
+        {
+            // Stop runs on the same pipeline thread that registered, including after prefill failure.
+            Mmcss.Revert(_mmcssHandle);
+            _mmcssHandle = IntPtr.Zero;
         }
     }
 

@@ -9,9 +9,6 @@ public sealed record PipelineOptions
     /// <summary>Software gain in [0, 1] applied before the safety clamp.</summary>
     public float Gain { get; init; } = 1f;
 
-    /// <summary>Register the render thread with MMCSS "Audio". Disabled for fake sinks in tests.</summary>
-    public bool RegisterMmcss { get; init; }
-
     /// <summary>Timeout for one device buffer request.</summary>
     public int WaitTimeoutMilliseconds { get; init; } = 200;
 

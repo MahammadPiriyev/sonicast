@@ -2,7 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using NAudio.CoreAudioApi;
 using Sonicast.Core.Endpoints;
 
-namespace Sonicast.Core.Windows;
+namespace Sonicast.Audio.Windows;
 
 /// <summary>
 /// Reads OS-provided endpoint properties and derives the (optional) transport classification.

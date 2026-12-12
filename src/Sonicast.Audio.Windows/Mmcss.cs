@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace Sonicast.Core.Windows;
+namespace Sonicast.Audio.Windows;
 
 /// <summary>
 /// Multimedia Class Scheduler Service registration for audio threads.

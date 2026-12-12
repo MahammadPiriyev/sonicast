@@ -10,6 +10,12 @@ public interface IAudioSource : IDisposable
     string Description { get; }
 
     /// <summary>
+    /// Endpoint whose rendered mix is captured, available by the end of <see cref="Initialize"/>.
+    /// Sources that do not capture a specific endpoint return null.
+    /// </summary>
+    string? CapturedEndpointId => null;
+
+    /// <summary>
     /// Format delivered to the writer: always float32 interleaved. Valid after <see cref="Initialize"/>.
     /// </summary>
     AudioFormat Format { get; }

@@ -18,7 +18,11 @@ public class EngineRoutingRuntimeTests
             options = options with { Gains = gains };
         }
 
-        var rig = new EngineRig(sinks, options, new FakeAudioSource(amplitude: amplitude));
+        var source = new FakeAudioSource(amplitude: amplitude)
+        {
+            CapturedEndpointId = kind == SourceKind.EndpointLoopback ? "fake:capture" : null,
+        };
+        var rig = new EngineRig(sinks, options, source);
         Assert.Equal(EngineStartResult.Started, rig.Start());
         rig.WaitAllRunning();
         rig.WaitAllAudible(rig.Sinks.Skip(audibleFrom));

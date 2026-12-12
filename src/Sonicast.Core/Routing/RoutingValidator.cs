@@ -8,9 +8,6 @@ namespace Sonicast.Core.Routing;
 /// </summary>
 public static class RoutingValidator
 {
-    /// <summary>Container ID Windows assigns to built-in devices; shared by unrelated endpoints, so never a sibling signal.</summary>
-    private static readonly Guid BuiltInContainerId = new("00000000-0000-0000-ffff-ffffffffffff");
-
     /// <summary>Validates a routing request before any audio starts.</summary>
     public static RoutingDecision Validate(RoutingRequest request)
     {
@@ -84,20 +81,19 @@ public static class RoutingValidator
             {
                 if (request.AllowNative)
                 {
-                    warnings.Add($"R3: '{target.FriendlyName}' is the Windows default output. Applications already play there natively, " +
+                    warnings.Add($"R3: '{target.FriendlyName}' is a native output. Applications already play there natively, " +
                                  "so audio will be DUPLICATED (heard twice, offset) on this endpoint (--allow-native).");
                 }
                 else
                 {
-                    errors.Add($"R3: '{target.FriendlyName}' is the Windows default output; applications already play there natively. " +
-                               "Choose a different default output in Windows, or pass --allow-native to accept duplicated playback.");
+                    errors.Add($"R3: '{target.FriendlyName}' is a native output; applications already play there natively. " +
+                               "Choose a different default output, or pass --allow-native to accept duplicated playback.");
                     continue;
                 }
             }
 
             // R4: sibling endpoint of the captured endpoint (same physical device) — warning only.
-            if (source?.ContainerId is { } sourceContainer && sourceContainer != BuiltInContainerId &&
-                target.ContainerId == sourceContainer)
+            if (source?.DeviceGroupId is { } sourceGroup && target.DeviceGroupId == sourceGroup)
             {
                 warnings.Add($"R4: '{target.FriendlyName}' belongs to the same physical device as the captured endpoint; check for echo.");
             }

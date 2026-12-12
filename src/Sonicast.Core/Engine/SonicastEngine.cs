@@ -71,9 +71,17 @@ public sealed class SonicastEngine : IDisposable
     {
         ObjectDisposedException.ThrowIf(_stopped, this);
         AudioFormat format;
+        string? capturedEndpointId;
         try
         {
             _source.Initialize();
+            capturedEndpointId = _source.CapturedEndpointId;
+            if (_options.SourceKind == SourceKind.EndpointLoopback &&
+                string.IsNullOrWhiteSpace(capturedEndpointId) && string.IsNullOrWhiteSpace(_options.CapturedEndpointId))
+            {
+                throw new InvalidOperationException("R1: endpoint loopback requires a captured endpoint ID.");
+            }
+
             format = _source.Format;
             if (!format.IsFloat32)
             {
@@ -98,11 +106,11 @@ public sealed class SonicastEngine : IDisposable
             {
                 TargetLatencyFrames = target,
                 Gain = gain,
-                RegisterMmcss = _options.RegisterMmcss,
                 StallFaultMilliseconds = _options.StallFaultMilliseconds,
             });
             _pipelines.Add(pipeline);
-            if (IsCapturedEndpoint(sink.EndpointId))
+            if (string.Equals(capturedEndpointId, sink.EndpointId, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(_options.CapturedEndpointId, sink.EndpointId, StringComparison.OrdinalIgnoreCase))
             {
                 // R1 at pipeline start: never render into the captured endpoint, whatever the caller validated.
                 pipeline.Reject("R1: endpoint is being captured; rendering to it would create recursive feedback.");
@@ -147,9 +155,8 @@ public sealed class SonicastEngine : IDisposable
     }
 
     /// <summary>
-    /// R5: re-validates the native-endpoint rule. <paramref name="nativeEndpointIds"/> must contain the current
-    /// default render endpoints of BOTH the Console and Multimedia roles (re-read on the control thread after every
-    /// default-change notification and once right after start). Applies to pipelines in any non-terminal state,
+    /// R5: re-validates the native-endpoint rule against the backend's complete current set of native outputs.
+    /// A caller that cannot read the set must retain the current mute state. Applies to pipelines in any non-terminal state,
     /// including ones whose render thread has not reached Running yet. Returns the IDs whose mute flag changed.
     /// </summary>
     public IReadOnlyList<string> OnNativeEndpointsChanged(IReadOnlyCollection<string> nativeEndpointIds)
@@ -313,17 +320,6 @@ public sealed class SonicastEngine : IDisposable
 
     /// <inheritdoc />
     public void Dispose() => Stop();
-
-    /// <summary>
-    /// R1 at pipeline start. The captured endpoint comes from the options AND from the source itself, so a caller
-    /// that forgets <see cref="EngineOptions.CapturedEndpointId"/> is still protected (review L-A).
-    /// </summary>
-    private bool IsCapturedEndpoint(string endpointId)
-    {
-        var fromSource = (_source as Capture.EndpointLoopbackSource)?.EndpointId;
-        return string.Equals(_options.CapturedEndpointId, endpointId, StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(fromSource, endpointId, StringComparison.OrdinalIgnoreCase);
-    }
 
     private static string Describe(Exception ex) =>
         ex.HResult != 0 ? $"{ex.GetType().Name}: {ex.Message} (HRESULT 0x{ex.HResult:X8})" : $"{ex.GetType().Name}: {ex.Message}";

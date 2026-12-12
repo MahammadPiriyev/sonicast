@@ -1,8 +1,7 @@
 using NAudio.CoreAudioApi;
 using Sonicast.Core.Audio;
-using Sonicast.Core.Windows;
 
-namespace Sonicast.Core.Capture;
+namespace Sonicast.Audio.Windows;
 
 /// <summary>
 /// Classic WASAPI endpoint loopback (AUDCLNT_STREAMFLAGS_LOOPBACK, shared mode) of one render endpoint at its mix
@@ -36,6 +35,9 @@ public sealed class EndpointLoopbackSource : IAudioSource
 
     /// <summary>Exact ID of the captured render endpoint.</summary>
     public string EndpointId { get; }
+
+    /// <inheritdoc />
+    public string CapturedEndpointId => EndpointId;
 
     /// <inheritdoc />
     public string Description => $"Endpoint loopback of '{_displayName}' (shared mode, mix format)";
