@@ -290,3 +290,101 @@ dotnet $cli start --source tone --targets $a $b --amplitude 0.03 --duration 10 -
 3. Delay the faster output by the measured signed difference in magnitude. Substitute the **measured value** in `dotnet $cli calibrate set --profile airpods-aux --endpoint $a --delay-ms 120 --uncertainty-ms 5` and retest using `dotnet $cli start --source tone --targets $a $b --sync --profile airpods-aux --amplitude 0.03 --duration 10 --stats 2`. Here `$a` must be the faster endpoint; `120` and `5` are examples, not measured offsets.
 4. Repeat system Mirror Mode as its own case: with AUX already the native output and AirPods a non-native target, run `dotnet $cli start --source process --targets $b --sync --duration 30 --stats 2` (assumes `$b` is AirPods). Use a low-volume local clip. Verify no double playback at AUX and that only native audio remains after stop. This **cannot** validate acoustic sync with native AUX. If an independent isolated source route already exists, use `--source "endpoint:${sourceIndex}"` with that ID excluded from targets, and verify no other audible source path before measuring.
 5. On an attended, low-level setup, run the chosen managed test for up to 60 minutes (`--duration 3600 --stats 30`), logging software snapshots and taking repeated acoustic measurements at start, mid-run and end. Do not equate a stable software queue with acoustic sync. Reconnects/codec changes require re-measurement. Stop on unexpectedly loud audio, repeated faults or feedback; do not enforce a claim of 5–10 ms without data.
+
+## Phase 04 final physical validation (tests A–H, M)
+
+**PENDING (manual).** Nothing in this section has been run yet. Every step that plays sound needs the maintainer's explicit go-ahead. No microphone is used by Sonicast; a phone or external recorder is used only for measurement and nothing is stored by Sonicast.
+
+Safety: start every tone with device volumes at 10–20 %, `--amplitude 0.03`, and the in-ear device **out of the ear** for the first second; stop with Ctrl+C on anything loud. Do not change Windows settings except where a step says so, and note the original value first so it can be restored.
+
+### Setup
+
+```powershell
+dotnet build Sonicast.slnx -c Release -warnaserror
+$cli = 'src/Sonicast.Cli/bin/Release/net10.0-windows/sonicast.dll'
+dotnet $cli list                      # connect the Bluetooth headphones first
+$aux = Read-Host 'Index of the wired (AUX) headphones'
+$bt  = Read-Host 'Index of the Bluetooth headphones (stereo "Headphones" endpoint, not "Headset")'
+$spk = Read-Host 'Index of the built-in speakers'
+dotnet $cli diagnose                  # records engine periods per endpoint; not audible
+```
+
+### Measurement method (relative acoustic offset and A/V offset)
+
+Follow [ACOUSTIC-CALIBRATION §3.7](research/ACOUSTIC-CALIBRATION.md): put both outputs next to each other in front of a phone recording slow-motion video (240 fps, about 4.2 ms per frame) or a two-channel recorder with one microphone per output at equal distance. Use short tone bursts (`--duration 0.2`, repeated at least 10 times) or a click/flash sync test video. For each output, find the onset and report the median signed offset, p95 of the absolute offset, the maximum, and the uncertainty (frame interval, placement, onset spread). Results are **Measured** only when obtained this way; everything Sonicast prints is a software figure.
+
+### Test A — baseline without synchronization
+
+```powershell
+dotnet $cli start --source tone --targets $aux $bt --amplitude 0.03 --duration 10 --stats 2
+```
+Record: the audible offset (which output is earlier) and the measured offset (≥ 10 bursts). Expected: Bluetooth audibly late.
+
+### Test B — audio-to-audio synchronization (automatic)
+
+```powershell
+dotnet $cli start --source tone --targets $aux $bt --amplitude 0.03 --duration 60 --stats 5 --sync
+```
+Record: sync state per endpoint (should reach a software lock), latency stages and their evidence labels, under/overruns, measured offset. Expected: drift held; the residual offset is mostly the Bluetooth transport/codec delay, which Windows does not report.
+
+### Test C — manual calibration
+
+Use the offset measured in A/B. Store it as the Bluetooth output latency beyond the OS stream:
+```powershell
+dotnet $cli calibrate set --profile pair --endpoint $bt --output-latency-ms <measured> --output-latency-kind measured --uncertainty-ms <u>
+dotnet $cli calibrate set --profile pair --endpoint $aux --output-latency-ms 0 --output-latency-kind estimated
+dotnet $cli start --source tone --targets $aux $bt --amplitude 0.03 --duration 60 --stats 5 --sync --profile pair
+```
+Fine trims (residual after calibration) use `--delay $aux=<ms>` (requires `--sync`). Record the residual measured offset. Target: ≤ 10 ms, ideally ≤ 5 ms; report the real value either way.
+
+### Test D — automatic compensation with mixed manual/automatic endpoints
+
+Repeat C with a third managed endpoint if available (for example `$spk`, when it is not the captured source) where only one endpoint has a calibration entry. Every endpoint must still receive its own automatic alignment; record the `sync-offset` stage per endpoint.
+
+### Test M — driverless Managed Mode (prerequisite for E and H)
+
+Goal: every audible output is played by Sonicast, so nothing reaches the ears un-delayed. See [MANAGED-MODE](research/MANAGED-MODE.md).
+1. Note the current default output and the speakers' volume/mute state.
+2. In Windows Sound settings, make the **speakers** the default output and **mute** them (manual, reversible).
+3. Play a low-volume clip in a browser, then:
+   ```powershell
+   dotnet $cli start --source endpoint:$spk --targets $aux $bt --sync --profile pair --duration 60 --stats 5
+   ```
+4. Pass if the clip is heard on AUX and Bluetooth only, with no sound from the speakers. If AUX/Bluetooth are silent while the speakers are muted, endpoint loopback is post-mute on this device; record that, unmute, and set the speakers volume to 0 instead (repeat).
+5. Variant, one application only: find the browser's main process ID and capture just its tree:
+   ```powershell
+   $app = (Get-Process msedge | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1).Id
+   dotnet $cli start --source "app:$app" --targets $aux $bt --sync --profile pair --duration 60 --stats 5
+   ```
+   With the browser routed to the muted speakers, only the browser is managed. Record whether muting the speakers or the browser's volume-mixer slider changes the captured level (process-loopback volume position is undocumented).
+6. Restore the original default output, volume and mute state.
+
+### Test E — YouTube / video lip-sync
+
+With the Managed Mode setup from M, add `--mode video`:
+```powershell
+dotnet $cli start --source endpoint:$spk --targets $aux $bt --sync --mode video --profile pair --stats 5
+```
+1. Play an A/V sync test video (flash + click). Measure the audio-to-video offset on AUX and on Bluetooth with the phone method; compare with the offset Sonicast prints (Calibrated only when every endpoint is calibrated).
+2. Browsers cannot take an external audio offset, so expect video to be early by about the printed offset. For a local file in mpv, apply the printed offset as `--audio-delay=-<offset in seconds>` (mpv: positive values delay the audio, negative values delay the video) and measure again.
+3. Target: absolute A/V offset ≤ 20 ms where a player offset is applied; report the uncompensated browser value as a limitation.
+
+### Test F — long-duration playback
+
+```powershell
+dotnet $cli start --source endpoint:$spk --targets $aux $bt --sync --profile pair --duration 3600 --stats 30
+```
+Attended, low volume. Record drift (ppm) per endpoint, correction range, lock state, under/overruns, working set at start/middle/end, and the measured offset at 0, 30 and 60 minutes. Pass: no sustained under/overruns, bounded memory, offset change ≤ 5 ms over the hour.
+
+### Test G — mixed endpoints
+
+Repeat B/C with every additional endpoint available (USB, HDMI, a second Bluetooth device). Bluetooth + Bluetooth depends on the radio and driver (X-2); a refused second stream is a capacity finding, not a Sonicast defect.
+
+### Test H — pause, resume, seeking
+
+During E (and with `--mode low-latency` once), pause for 10 s, resume, seek forward and back several times. Record re-lock time, clicks/pops, under/overruns and whether the offset returns to the calibrated value.
+
+### Result template
+
+| Test | Endpoints | Mode | Measured offset median / p95 / max (ms) | Uncertainty | Under/overruns | Notes |
+|---|---|---|---|---|---|---|
