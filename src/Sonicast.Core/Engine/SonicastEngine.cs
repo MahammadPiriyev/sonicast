@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Sonicast.Core.Audio;
 using Sonicast.Core.Buffers;
 using Sonicast.Core.Diagnostics;
@@ -23,8 +24,14 @@ public sealed class SonicastEngine : IDisposable
     private long _lastCapturedForDrift = -1;
     private BroadcastRing? _ring;
     private string? _sourceError;
-    private bool _sourceStarted;
+    private readonly List<string> _shutdownErrors = [];
+    private AudioFormat? _captureFormat;
+    private bool _startAttempted;
+    private bool _sourceStartAttempted;
     private bool _stopped;
+    private long _finalFramesCaptured;
+    private string? _finalSourceDescription;
+    private Exception? _finalSourceFault;
     private int _initialized;
 
     /// <summary>
@@ -54,14 +61,17 @@ public sealed class SonicastEngine : IDisposable
             }
         }
 
-        if (options.JoinTimeout <= TimeSpan.Zero || options.StallFaultMilliseconds <= 0)
+        if (options.JoinTimeout <= TimeSpan.Zero || options.JoinTimeout.TotalMilliseconds > int.MaxValue || options.StallFaultMilliseconds <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(options), "JoinTimeout and StallFaultMilliseconds must be positive.");
+            throw new ArgumentOutOfRangeException(nameof(options), "JoinTimeout must be positive and within Thread.Join limits; StallFaultMilliseconds must be positive.");
         }
     }
 
     /// <summary>Pipelines in target order (read-only view for tests and diagnostics).</summary>
     public IReadOnlyList<EndpointPipeline> Pipelines => _pipelines;
+
+    /// <summary>Teardown errors collected on the control thread. One failed cleanup does not skip others.</summary>
+    public IReadOnlyList<string> ShutdownErrors => _shutdownErrors.AsReadOnly();
 
     /// <summary>
     /// Initializes the source, then every sink independently, then starts capture and finally the pipelines
@@ -70,7 +80,28 @@ public sealed class SonicastEngine : IDisposable
     public EngineStartResult Start()
     {
         ObjectDisposedException.ThrowIf(_stopped, this);
+        if (_startAttempted)
+        {
+            throw new InvalidOperationException("A session can only be started once. Create a new engine to restart.");
+        }
+
+        _startAttempted = true;
+        try
+        {
+            return StartSession();
+        }
+        catch
+        {
+            // Unexpected control-side failures must also relinquish everything already acquired.
+            Stop();
+            throw;
+        }
+    }
+
+    private EngineStartResult StartSession()
+    {
         AudioFormat format;
+        int target;
         string? capturedEndpointId;
         try
         {
@@ -83,10 +114,15 @@ public sealed class SonicastEngine : IDisposable
             }
 
             format = _source.Format;
-            if (!format.IsFloat32)
+            if (!format.IsFloat32 || format.SampleRate <= 0 || format.Channels <= 0)
             {
                 throw new InvalidOperationException($"Source delivered non-canonical format {format}.");
             }
+
+            var capacity = checked((int)Math.Ceiling(format.SampleRate * _options.RingSeconds));
+            target = Math.Clamp((int)(format.SampleRate * _options.TargetLatencyMilliseconds / 1000), 1, capacity / 2);
+            _ring = new BroadcastRing(format.Channels, capacity);
+            _captureFormat = format;
         }
         catch (Exception ex)
         {
@@ -94,10 +130,6 @@ public sealed class SonicastEngine : IDisposable
             Stop();
             return EngineStartResult.CaptureFailed;
         }
-
-        var capacity = checked((int)Math.Ceiling(format.SampleRate * _options.RingSeconds));
-        var target = Math.Clamp((int)(format.SampleRate * _options.TargetLatencyMilliseconds / 1000), 1, capacity / 2);
-        _ring = new BroadcastRing(format.Channels, capacity);
 
         foreach (var sink in _sinks)
         {
@@ -131,8 +163,9 @@ public sealed class SonicastEngine : IDisposable
 
         try
         {
+            // Even a failed Start may have acquired a stream or launched a producer.
+            _sourceStartAttempted = true;
             _source.Start(_ring);
-            _sourceStarted = true;
         }
         catch (Exception ex)
         {
@@ -143,12 +176,20 @@ public sealed class SonicastEngine : IDisposable
 
         _clock.Start();
         _sourceDrift = new DriftEstimator(format.SampleRate);
+        var launched = false;
         foreach (var pipeline in _pipelines)
         {
             if (pipeline.State == PipelineState.Ready)
             {
-                pipeline.Start();
+                // Do not short-circuit: healthy outputs must start even when another cannot launch.
+                launched |= pipeline.TryStart();
             }
+        }
+
+        if (!launched)
+        {
+            Stop();
+            return EngineStartResult.NoUsableEndpoint;
         }
 
         return EngineStartResult.Started;
@@ -195,7 +236,7 @@ public sealed class SonicastEngine : IDisposable
     {
         get
         {
-            if (_source.Fault is not null)
+            if (_stopped || _source.Fault is not null)
             {
                 return true;
             }
@@ -215,7 +256,7 @@ public sealed class SonicastEngine : IDisposable
     /// <summary>Builds a diagnostic snapshot. Control thread only.</summary>
     public EngineSnapshot GetSnapshot()
     {
-        var captured = _source.FramesProduced;
+        var captured = _stopped ? _finalFramesCaptured : _source.FramesProduced;
         if (_sourceDrift is not null && _clock.IsRunning)
         {
             // Loopback sources may deliver nothing during silence; a stalled count is not clock drift (review L6).
@@ -243,17 +284,23 @@ public sealed class SonicastEngine : IDisposable
             }
         }
 
-        var fault = _source.Fault;
+        var fault = _stopped ? _finalSourceFault : _source.Fault;
+        var processUsage = GetProcessUsage();
         return new EngineSnapshot
         {
-            Source = _source.Description,
-            CaptureFormat = _ring is null ? null : _source.Format,
+            Source = _stopped ? _finalSourceDescription ?? _source.GetType().Name : _source.Description,
+            CaptureFormat = _captureFormat,
             FramesCaptured = captured,
             SourceFault = fault is not null ? Describe(fault) : _sourceError,
             RingCapacityFrames = _ring?.CapacityFrames ?? 0,
             RingFramesWritten = _ring?.FramesWritten ?? 0,
             Elapsed = _clock.Elapsed,
             EstimatedSourceDriftPpm = _sourceDrift?.DriftPpm,
+            CaptureTiming = _ring?.GetCaptureTiming(),
+            ProcessCpuTime = processUsage.CpuTime,
+            ProcessWorkingSetBytes = processUsage.WorkingSetBytes,
+            ManagedHeapBytes = GC.GetTotalMemory(forceFullCollection: false),
+            ShutdownErrors = _shutdownErrors.ToArray(),
             SelectedEndpoints = _sinks.Count,
             InitializedEndpoints = _initialized,
             FailedEndpoints = failed,
@@ -278,13 +325,14 @@ public sealed class SonicastEngine : IDisposable
         _clock.Stop();
         try
         {
-            if (_sourceStarted)
+            if (_sourceStartAttempted)
             {
                 _source.Stop();
             }
         }
         catch (Exception ex)
         {
+            _shutdownErrors.Add("Stop source: " + Describe(ex));
             _sourceError ??= Describe(ex);
         }
 
@@ -300,7 +348,7 @@ public sealed class SonicastEngine : IDisposable
             var remaining = _options.JoinTimeout - deadline.Elapsed;
             if (p.Join(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero))
             {
-                p.Dispose();
+                TryDispose(p, "Dispose endpoint pipeline");
             }
             else
             {
@@ -311,15 +359,64 @@ public sealed class SonicastEngine : IDisposable
         // Sinks that never got a pipeline (Start aborted before creating them) are disposed directly.
         for (var i = _pipelines.Count; i < _sinks.Count; i++)
         {
-            _sinks[i].Dispose();
+            TryDispose(_sinks[i], "Dispose uninitialized endpoint");
         }
 
-        _source.Dispose();
+        FreezeSourceDiagnostics();
+        TryDispose(_source, "Dispose source");
         return hung;
     }
 
     /// <inheritdoc />
     public void Dispose() => Stop();
+
+    private void FreezeSourceDiagnostics()
+    {
+        // Backends may clear the capture client during Dispose. Read after stopping the producer,
+        // while the resource still exists, and do not let a diagnostic failure block disposal.
+        _finalFramesCaptured = ReadSourceDiagnostic(() => _source.FramesProduced, "frames");
+        _finalSourceFault = ReadSourceDiagnostic(() => _source.Fault, "fault");
+        _finalSourceDescription = ReadSourceDiagnostic(() => _source.Description, "description");
+    }
+
+    private T? ReadSourceDiagnostic<T>(Func<T> read, string name)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception ex)
+        {
+            _shutdownErrors.Add("Read final source " + name + ": " + Describe(ex));
+            return default;
+        }
+    }
+
+    private static (TimeSpan? CpuTime, long? WorkingSetBytes) GetProcessUsage()
+    {
+        try
+        {
+            using var process = Process.GetCurrentProcess();
+            return (process.TotalProcessorTime, process.WorkingSet64);
+        }
+        catch (Exception ex) when (ex is ExternalException or InvalidOperationException or NotSupportedException)
+        {
+            // Some hosts do not expose process counters. Never make audio diagnostics depend on them.
+            return (null, null);
+        }
+    }
+
+    private void TryDispose(IDisposable owned, string operation)
+    {
+        try
+        {
+            owned.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _shutdownErrors.Add(operation + ": " + Describe(ex));
+        }
+    }
 
     private static string Describe(Exception ex) =>
         ex.HResult != 0 ? $"{ex.GetType().Name}: {ex.Message} (HRESULT 0x{ex.HResult:X8})" : $"{ex.GetType().Name}: {ex.Message}";

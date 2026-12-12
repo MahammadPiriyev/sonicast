@@ -93,7 +93,7 @@ internal static class StartCommand
         foreach (var v in volumeTokens)
         {
             var eq = v.LastIndexOf('=');
-            if (eq <= 0 || !float.TryParse(v[(eq + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var g) || g is < 0f or > 1f)
+            if (eq <= 0 || !float.TryParse(v[(eq + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var g) || !(g is >= 0f and <= 1f))
             {
                 throw new UsageException($"--volume '{v}' must look like <endpoint>=<0..1>.");
             }
@@ -267,9 +267,10 @@ internal static class StartCommand
         {
             var hungAtStart = engine.Stop();
             ReportHung(hungAtStart);
+            ReportShutdownErrors(snapshot);
             Console.Error.WriteLine(result == EngineStartResult.CaptureFailed
                 ? $"error: source failed: {snapshot.SourceFault}"
-                : "error: no target endpoint could be opened.");
+                : "error: no target endpoint could be opened and started.");
             return result == EngineStartResult.CaptureFailed ? ExitCodes.CaptureFailure : ExitCodes.NoUsableEndpoint;
         }
 
@@ -277,7 +278,7 @@ internal static class StartCommand
         ApplyNativeRule(backend, engine, announce: false);
         if (snapshot.CaptureFormat is { Channels: > 2 } cf)
         {
-            Console.WriteLine($"WARNING: the source has {cf.Channels} channels; Phase 02 maps only front left/right " +
+            Console.WriteLine($"WARNING: the source has {cf.Channels} channels; the current mapper uses only front left/right " +
                               "(centre, LFE and surround channels are dropped on stereo targets).");
         }
 
@@ -327,10 +328,17 @@ internal static class StartCommand
         }
 
         Console.WriteLine(cancel.IsCancellationRequested ? "Stopping (Ctrl+C)..." : "Stopping...");
-        var final = engine.GetSnapshot();
         var hung = engine.Stop();
+        var final = engine.GetSnapshot();
         PrintStats(final, final: true);
         ReportHung(hung);
+        ReportShutdownErrors(final);
+        if (exitCode == ExitCodes.Ok && final.SourceFault is { } lateFault)
+        {
+            Console.Error.WriteLine($"error: source stopped: {lateFault}");
+            exitCode = ExitCodes.CaptureFailure;
+        }
+
         Console.WriteLine("Stopped.");
         return exitCode;
     }
@@ -374,6 +382,14 @@ internal static class StartCommand
         }
     }
 
+    private static void ReportShutdownErrors(EngineSnapshot snapshot)
+    {
+        foreach (var error in snapshot.ShutdownErrors)
+        {
+            Console.Error.WriteLine($"warning: {error}");
+        }
+    }
+
     private static void PrintStartup(EngineSnapshot s)
     {
         Console.WriteLine($"Capture format: {s.CaptureFormat?.ToString() ?? "-"}; ring {s.RingCapacityFrames} frames.");
@@ -390,7 +406,9 @@ internal static class StartCommand
     {
         var header = final ? "Final diagnostics" : "Diagnostics";
         Console.WriteLine($"{header} @ {s.Elapsed.TotalSeconds:0.0} s (measured software time): source frames {s.FramesCaptured}, ring written {s.RingFramesWritten}, " +
-                          $"source drift vs QPC {Ppm(s.EstimatedSourceDriftPpm)} (estimated); endpoints ok {s.InitializedEndpoints - s.FailedEndpoints}/{s.SelectedEndpoints}");
+                          $"source drift vs QPC {Ppm(s.EstimatedSourceDriftPpm)} (estimated); endpoints ok {s.Endpoints.Count(e => e.State is PipelineState.Ready or PipelineState.Running or PipelineState.MutedNative or PipelineState.Stopped)}/{s.SelectedEndpoints}");
+        var cpu = s.ProcessCpuTime is { } cpuTime ? $"{cpuTime.TotalSeconds:0.000} s" : "n/a";
+        Console.WriteLine($"  Process CPU time {cpu}; working set {s.ProcessWorkingSetBytes?.ToString() ?? "n/a"} bytes; managed {s.ManagedHeapBytes} bytes.");
         foreach (var e in s.Endpoints)
         {
             if (e.State == PipelineState.Failed)
@@ -400,7 +418,8 @@ internal static class StartCommand
 
             Console.WriteLine($"  {Output.Truncate(e.DisplayName, 28),-28} {e.State,-11} delivered {e.FramesDelivered,9} read {e.FramesRead,9} silence {e.SilenceFrames,8} " +
                               $"underruns {e.Underruns,3} overruns {e.Overruns,3} dropped {e.DroppedFrames,6} ring {e.RingBufferedFrames,6} pad {e.DevicePaddingFrames,5} " +
-                              $"timeouts {e.WaitTimeouts,3} mmcss {(e.RealtimeSchedulingEnabled ? "y" : "n")} drift {Ppm(e.EstimatedDriftPpm)}");
+                              $"timeouts {e.WaitTimeouts,3} mmcss {(e.RealtimeSchedulingEnabled ? "y" : "n")} drift {Ppm(e.EstimatedDriftPpm)} " +
+                              $"processing {Ms(e.LastProcessingDuration?.TotalMilliseconds)} (sampled software time)");
             if (e.Error is not null)
             {
                 Console.WriteLine($"    error: {e.Error}");

@@ -19,6 +19,10 @@ public sealed record EndpointSnapshot
     public int BufferFrames { get; init; }
     /// <summary>Estimated (OS-reported) stream latency from GetStreamLatency, ms.</summary>
     public double? EstimatedStreamLatencyMs { get; init; }
+    /// <summary>Last reported render position and host time, or null if unsupported.</summary>
+    public RenderTiming? LastRenderTiming { get; init; }
+    /// <summary>Sampled software time in the read, map and write path, excluding device wait.</summary>
+    public TimeSpan? LastProcessingDuration { get; init; }
     /// <summary>Frames written to the device (real audio and silence).</summary>
     public long FramesDelivered { get; init; }
     /// <summary>Real-audio frames read from the broadcast ring.</summary>

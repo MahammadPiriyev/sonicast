@@ -22,6 +22,16 @@ public sealed record EngineSnapshot
     public TimeSpan Elapsed { get; init; }
     /// <summary>Estimated source clock drift versus the monotonic host clock (ppm).</summary>
     public double? EstimatedSourceDriftPpm { get; init; }
+    /// <summary>Most recent capture publication to the ring (software observation, not a device clock).</summary>
+    public CaptureTiming? CaptureTiming { get; init; }
+    /// <summary>Cumulative CPU time of the hosting process, when available (not just this session).</summary>
+    public TimeSpan? ProcessCpuTime { get; init; }
+    /// <summary>Current process working set in bytes, when available.</summary>
+    public long? ProcessWorkingSetBytes { get; init; }
+    /// <summary>Approximate live managed bytes for the hosting process.</summary>
+    public long ManagedHeapBytes { get; init; }
+    /// <summary>Control-thread cleanup failures; these do not mask a primary source/endpoint fault.</summary>
+    public IReadOnlyList<string> ShutdownErrors { get; init; } = [];
     /// <summary>Selected target count.</summary>
     public int SelectedEndpoints { get; init; }
     /// <summary>Targets that initialized successfully.</summary>

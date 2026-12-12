@@ -75,11 +75,12 @@ internal sealed class WasapiCaptureLoop : IDisposable
         }
 
         _writer = writer;
-        _client.Start();
         try
         {
-            _thread = new Thread(Run) { IsBackground = true, Name = _threadName };
-            _thread.Start();
+            _client.Start();
+            var thread = new Thread(Run) { IsBackground = true, Name = _threadName };
+            thread.Start();
+            _thread = thread;
         }
         catch
         {
@@ -91,7 +92,7 @@ internal sealed class WasapiCaptureLoop : IDisposable
     public void Stop()
     {
         var thread = _thread;
-        if (thread is null)
+        if (thread is null || _threadAbandoned)
         {
             return;
         }
@@ -109,6 +110,11 @@ internal sealed class WasapiCaptureLoop : IDisposable
         if (!thread.Join(JoinTimeoutMilliseconds))
         {
             _threadAbandoned = true; // Never free resources a live thread may still use.
+            Interlocked.CompareExchange(ref _fault, new TimeoutException("Capture thread did not stop in time."), null);
+        }
+        else
+        {
+            _thread = null;
         }
     }
 
@@ -139,9 +145,10 @@ internal sealed class WasapiCaptureLoop : IDisposable
 
     private void Run()
     {
-        var mmcss = Mmcss.TryRegister("Audio", out _);
+        var mmcss = IntPtr.Zero;
         try
         {
+            mmcss = Mmcss.TryRegister("Audio", out _);
             while (!_stop)
             {
                 // Timeout instead of an infinite wait: loopback delivers no packets during silence.
@@ -169,14 +176,14 @@ internal sealed class WasapiCaptureLoop : IDisposable
     {
         var writer = _writer!;
         var channels = _native.Channels;
-        while (_capture.GetNextPacketSize() > 0)
+        while (!_stop && _capture.GetNextPacketSize() > 0)
         {
             using var lease = _capture.GetBufferLease(_blockAlign);
             var remaining = lease.FrameCount;
             var silent = (lease.Flags & AudioClientBufferFlags.Silent) != 0;
             var source = lease.Buffer;
             var offsetFrames = 0;
-            while (remaining > 0)
+            while (!_stop && remaining > 0)
             {
                 var chunk = Math.Min(remaining, ScratchFrames);
                 var dst = _scratch.AsSpan(0, chunk * channels);

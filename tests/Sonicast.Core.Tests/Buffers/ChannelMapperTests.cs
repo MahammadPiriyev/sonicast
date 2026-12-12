@@ -103,6 +103,80 @@ public class ChannelMapperTests
         Assert.Equal([1f, -1f, 0, 0, 0, 0], Run(new ChannelMapper(2, 6, Mask51), [0.9f, -0.9f], gain: 10f));
     }
 
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(-0.5f)]
+    [InlineData(1.01f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    public void Constructor_RejectsInvalidPeakCeiling(float ceiling)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ChannelMapper(2, 2, 0, ceiling));
+    }
+
+    [Fact]
+    public void MinusOneDbfsCeiling_BoundsPeaksAndLeavesQuieterSamplesAlone()
+    {
+        var mapper = new ChannelMapper(2, 2, 0x3, ChannelMapper.MinusOneDbfs);
+        float[] output = Run(mapper, [1f, -1f, 0.75f, -0.75f, 2f, -2f]);
+        Assert.Equal(-1.0, 20 * Math.Log10(ChannelMapper.MinusOneDbfs), 5);
+        Assert.Equal([ChannelMapper.MinusOneDbfs, -ChannelMapper.MinusOneDbfs,
+            0.75f, -0.75f, ChannelMapper.MinusOneDbfs, -ChannelMapper.MinusOneDbfs], output);
+    }
+
+    [Theory]
+    [InlineData(float.NaN)]
+    [InlineData(float.NegativeInfinity)]
+    [InlineData(float.PositiveInfinity)]
+    public void MalformedInput_BecomesSilenceWithoutMutingOtherChannels(float malformed)
+    {
+        Assert.Equal([0f, 0.5f, -0.5f, 0f],
+            Run(new ChannelMapper(2, 2, 0), [malformed, 0.5f, -0.5f, malformed]));
+        Assert.Equal([0.25f, -0.25f],
+            Run(new ChannelMapper(2, 1, 0), [malformed, 0.5f, -0.5f, malformed]));
+        Assert.Equal([0f, 0f],
+            Run(new ChannelMapper(1, 2, 0), [malformed]));
+    }
+
+    [Theory]
+    [InlineData(float.NaN)]
+    [InlineData(float.NegativeInfinity)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(0f)]
+    public void InvalidOrZeroGain_MutesOnlyRequestedFrames(float gain)
+    {
+        float[] destination = [99f, 99f, 99f];
+        new ChannelMapper(2, 1, 0).Map(Stereo, destination, 2, gain);
+        Assert.Equal([0f, 0f, 99f], destination);
+    }
+
+    [Fact]
+    public void Downmix_GainCanAttenuateExtremeFiniteSamplesBeforeTheyClip()
+    {
+        float gain = 0.25f / float.MaxValue;
+        Assert.Equal([float.MaxValue * gain, 0f],
+            Run(new ChannelMapper(2, 1, 0), [float.MaxValue, float.MaxValue, -float.MaxValue, float.MaxValue], gain));
+    }
+
+    [Fact]
+    public void FiniteMultiplicationOverflow_SaturatesInsteadOfWrappingOrMuting()
+    {
+        var mapper = new ChannelMapper(2, 2, 0, ChannelMapper.MinusOneDbfs);
+        Assert.Equal([ChannelMapper.MinusOneDbfs, -ChannelMapper.MinusOneDbfs],
+            Run(mapper, [float.MaxValue, -float.MaxValue], gain: 2f));
+    }
+
+    [Fact]
+    public void IdenticalLayout_SupportsInPlaceProcessing()
+    {
+        var mapper = new ChannelMapper(2, 2, 0x3, ChannelMapper.MinusOneDbfs);
+        float[] samples = [2f, float.PositiveInfinity, -0.25f, 0.25f, 99f, 99f];
+        Assert.True(mapper.SupportsInPlace);
+        Assert.False(new ChannelMapper(2, 1, 0).SupportsInPlace);
+        mapper.Map(samples, samples, 2, 0.5f);
+        Assert.Equal([ChannelMapper.MinusOneDbfs, 0f, -0.125f, 0.125f, 99f, 99f], samples);
+    }
+
     [Fact]
     public void Map_ValidatesLengths()
     {

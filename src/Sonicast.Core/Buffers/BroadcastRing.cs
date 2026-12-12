@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Sonicast.Core.Audio;
 
 namespace Sonicast.Core.Buffers;
@@ -38,6 +39,7 @@ public sealed class BroadcastRing : IFrameWriter
 
     // End (exclusive) of the region the producer has started (or finished) overwriting. Always >= _framesWritten.
     private long _framesReserved;
+    private long _lastCaptureTimestamp;
 
     /// <summary>Creates a ring and preallocates all of its storage.</summary>
     /// <param name="channels">Interleaved channel count; must be positive.</param>
@@ -81,6 +83,26 @@ public sealed class BroadcastRing : IFrameWriter
 
     /// <summary>Monotonic total number of frames written (acquire read; safe from any thread).</summary>
     public long FramesWritten => Volatile.Read(ref _framesWritten);
+
+    /// <summary>
+    /// Reads a coherent published frame position and monotonic host timestamp. Returns null before the first
+    /// write or while a writer is changing the observation. This is not a device clock or acoustic timestamp.
+    /// </summary>
+    public CaptureTiming? GetCaptureTiming()
+    {
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            var position = FramesWritten;
+            var ticks = Volatile.Read(ref _lastCaptureTimestamp);
+            Interlocked.MemoryBarrier();
+            if (position > 0 && position == FramesReserved)
+            {
+                return new CaptureTiming(position, ticks);
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>Sample storage, for <see cref="RingReader"/> only.</summary>
     internal float[] Samples => _samples;
@@ -127,7 +149,9 @@ public sealed class BroadcastRing : IFrameWriter
             stored.Slice(firstFrames * Channels).CopyTo(_samples.AsSpan(0));
         }
 
-        // Release: sample stores above become visible before the new FramesWritten to acquiring readers.
+        // Timestamp the end of the copy; this is host publication time, not device acquisition time.
+        Volatile.Write(ref _lastCaptureTimestamp, Stopwatch.GetTimestamp());
+        // Release: samples and timestamp become visible before FramesWritten to acquiring readers.
         Volatile.Write(ref _framesWritten, end);
     }
 

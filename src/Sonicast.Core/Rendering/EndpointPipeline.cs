@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Sonicast.Core.Audio;
 using Sonicast.Core.Buffers;
 using Sonicast.Core.Diagnostics;
 
@@ -8,6 +9,7 @@ namespace Sonicast.Core.Rendering;
 /// One independent render pipeline: ring reader → channel map + gain + clamp → render sink, on its own thread.
 /// Any exception is contained here (state <see cref="PipelineState.Faulted"/>); it never reaches the capture
 /// or other pipelines. The steady-state loop performs no allocations, locks, or logging.
+/// Call initialization, start, diagnostics and disposal on the owning control thread.
 /// </summary>
 public sealed class EndpointPipeline : IDisposable
 {
@@ -17,6 +19,8 @@ public sealed class EndpointPipeline : IDisposable
     private DriftEstimator? _drift;                   // control-thread only; created lazily
     private RingReader? _reader;
     private ChannelMapper? _mapper;
+    private AudioFormat? _renderFormat;
+    private double? _estimatedStreamLatencyMs;
     private float[] _readScratch = [];
     private float[] _writeScratch = [];
     private Thread? _thread;
@@ -28,6 +32,9 @@ public sealed class EndpointPipeline : IDisposable
     private long _framesDelivered;
     private long _waitTimeouts;
     private int _lastPadding;
+    private int _bufferFrames;
+    private long _lastProcessingTicks = -1;
+    private RenderTiming? _lastRenderTiming;
 
     // Timing sample published by the render thread with a sequence counter (odd = write in progress).
     private long _timingSeq;
@@ -43,9 +50,15 @@ public sealed class EndpointPipeline : IDisposable
         _sink = sink ?? throw new ArgumentNullException(nameof(sink));
         _ring = ring ?? throw new ArgumentNullException(nameof(ring));
         _options = options ?? throw new ArgumentNullException(nameof(options));
-        if (options.Gain is < 0f or > 1f)
+        if (!(options.Gain is >= 0f and <= 1f))
         {
             throw new ArgumentOutOfRangeException(nameof(options), "Gain must be in [0, 1].");
+        }
+
+        if (options.WaitTimeoutMilliseconds <= 0 || options.StallFaultMilliseconds <= 0 ||
+            options.TimingSampleMilliseconds <= 0 || options.TargetLatencyFrames <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "Timing and buffer settings must be positive.");
         }
     }
 
@@ -63,8 +76,15 @@ public sealed class EndpointPipeline : IDisposable
     /// </summary>
     public bool TryInitialize(int sampleRate)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (State != PipelineState.Created)
+        {
+            throw new InvalidOperationException($"Pipeline is {State}, not Created.");
+        }
+
         try
         {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
             _sink.Initialize(sampleRate);
             var format = _sink.Format;
             if (!format.IsFloat32 || format.SampleRate != sampleRate)
@@ -72,15 +92,23 @@ public sealed class EndpointPipeline : IDisposable
                 throw new InvalidOperationException($"Sink returned unexpected format {format}.");
             }
 
-            _mapper = new ChannelMapper(_ring.Channels, format.Channels, format.ChannelMask);
-            var frames = Math.Max(_sink.BufferFrames, 1);
-            _readScratch = new float[frames * _ring.Channels];
-            _writeScratch = new float[frames * format.Channels];
+            var frames = _sink.BufferFrames;
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frames);
+            _mapper = new ChannelMapper(_ring.Channels, format.Channels, format.ChannelMask, ChannelMapper.MinusOneDbfs);
+            if (!_mapper.SupportsInPlace)
+            {
+                _readScratch = new float[checked(frames * _ring.Channels)];
+            }
+
+            _writeScratch = new float[checked(frames * format.Channels)];
 
             // The reader must buffer more than one device request plus one source chunk, otherwise every request
             // underruns (review M4). Margin: 30 ms for source packet size and scheduling jitter.
-            var minimum = frames + (sampleRate * 30 / 1000);
-            _targetLatencyFrames = Math.Min(Math.Max(_options.TargetLatencyFrames, minimum), _ring.MaxTargetLatencyFrames);
+            var minimum = frames + (sampleRate * 30L / 1000);
+            _targetLatencyFrames = (int)Math.Min(Math.Max(_options.TargetLatencyFrames, minimum), _ring.MaxTargetLatencyFrames);
+            _estimatedStreamLatencyMs = _sink.StreamLatencyMilliseconds;
+            _bufferFrames = frames;
+            _renderFormat = format;
             SetState(PipelineState.Ready);
             return true;
         }
@@ -92,17 +120,29 @@ public sealed class EndpointPipeline : IDisposable
     }
 
     /// <summary>Starts the render thread. Only valid in <see cref="PipelineState.Ready"/>.</summary>
-    public void Start()
+    public void Start() => TryStart();
+
+    internal bool TryStart()
     {
-        if (State != PipelineState.Ready)
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (State != PipelineState.Ready || _thread is not null || _stopRequested)
         {
-            throw new InvalidOperationException($"Pipeline is {State}, not Ready.");
+            throw new InvalidOperationException($"Pipeline cannot start from its current state ({State}).");
         }
 
-        _reader = _ring.CreateReader(_targetLatencyFrames);
-        _stopRequested = false;
-        _thread = new Thread(Run) { IsBackground = true, Name = "Sonicast render " + _sink.DisplayName };
-        _thread.Start();
+        try
+        {
+            var thread = new Thread(Run) { IsBackground = true, Name = "Sonicast render " + _sink.DisplayName };
+            _reader = _ring.CreateReader(_targetLatencyFrames);
+            thread.Start();
+            _thread = thread;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Fail(PipelineState.Failed, ex);
+            return false;
+        }
     }
 
     /// <summary>Signals the render thread to stop (non-blocking).</summary>
@@ -153,26 +193,29 @@ public sealed class EndpointPipeline : IDisposable
         var reader = _reader;
         if (_drift is null && State is PipelineState.Running or PipelineState.MutedNative)
         {
-            _drift = new DriftEstimator(_sink.Format.SampleRate);
+            _drift = new DriftEstimator(_renderFormat!.Value.SampleRate);
         }
 
-        if (_drift is not null && TryReadTiming(out var frames, out var timestamp, out var seq) && seq != _lastTimingSeqConsumed)
+        if (TryReadTiming(out var frames, out var timestamp, out var seq) && seq != _lastTimingSeqConsumed)
         {
             _lastTimingSeqConsumed = seq;
-            _drift.AddSample(frames, timestamp);
+            _lastRenderTiming = new RenderTiming(frames, timestamp);
+            _drift?.AddSample(frames, timestamp);
         }
 
         var drift = _drift?.DriftPpm;
-        var initialized = State is not (PipelineState.Created or PipelineState.Failed);
+        var processingTicks = Volatile.Read(ref _lastProcessingTicks);
         return new EndpointSnapshot
         {
             EndpointId = _sink.EndpointId,
             DisplayName = _sink.DisplayName,
             State = State,
             Error = Error,
-            RenderFormat = initialized ? _sink.Format : null,
-            BufferFrames = initialized ? _sink.BufferFrames : 0,
-            EstimatedStreamLatencyMs = initialized ? _sink.StreamLatencyMilliseconds : null,
+            RenderFormat = _renderFormat,
+            BufferFrames = _bufferFrames,
+            EstimatedStreamLatencyMs = _estimatedStreamLatencyMs,
+            LastRenderTiming = _lastRenderTiming,
+            LastProcessingDuration = processingTicks >= 0 ? Stopwatch.GetElapsedTime(0, processingTicks) : null,
             FramesDelivered = Interlocked.Read(ref _framesDelivered),
             FramesRead = reader?.FramesRead ?? 0,
             SilenceFrames = reader?.SilenceFrames ?? 0,
@@ -196,8 +239,13 @@ public sealed class EndpointPipeline : IDisposable
             return;
         }
 
-        _disposed = true;
         _stopRequested = true;
+        if (_thread?.IsAlive == true)
+        {
+            throw new InvalidOperationException("Join the render thread before disposing its sink.");
+        }
+
+        _disposed = true;
         _sink.Dispose();
     }
 
@@ -205,21 +253,34 @@ public sealed class EndpointPipeline : IDisposable
     {
         try
         {
+            if (_stopRequested)
+            {
+                return;
+            }
+
             _realtimeSchedulingEnabled = _sink.PrepareRenderThread();
+            if (_stopRequested)
+            {
+                return;
+            }
 
             // Pre-fill the device buffer with silence before Start to avoid an initial glitch.
-            var prefill = _sink.GetWritableFrames();
+            var prefill = Math.Min(_sink.GetWritableFrames(), _bufferFrames);
             if (prefill > 0)
             {
-                var span = _writeScratch.AsSpan(0, prefill * _sink.Format.Channels);
+                var span = _writeScratch.AsSpan(0, prefill * _renderFormat!.Value.Channels);
                 span.Clear();
                 _sink.Write(span);
+            }
+
+            if (_stopRequested)
+            {
+                return;
             }
 
             _sink.Start();
             Interlocked.CompareExchange(ref _state, (int)(_muted ? PipelineState.MutedNative : PipelineState.Running), (int)PipelineState.Ready);
             RenderLoop();
-            SetState(PipelineState.Stopped);
         }
         catch (Exception ex)
         {
@@ -227,7 +288,19 @@ public sealed class EndpointPipeline : IDisposable
         }
         finally
         {
-            _sink.Stop();
+            try
+            {
+                _sink.Stop();
+            }
+            catch (Exception ex)
+            {
+                Fail(PipelineState.Faulted, ex, append: true);
+            }
+
+            if (State != PipelineState.Faulted)
+            {
+                SetState(PipelineState.Stopped);
+            }
         }
     }
 
@@ -236,36 +309,49 @@ public sealed class EndpointPipeline : IDisposable
         var reader = _reader!;
         var mapper = _mapper!;
         var srcChannels = _ring.Channels;
-        var dstChannels = _sink.Format.Channels;
-        var maxFrames = _readScratch.Length / srcChannels;
+        var dstChannels = _renderFormat!.Value.Channels;
+        var inPlace = mapper.SupportsInPlace;
         var timingInterval = Stopwatch.Frequency * _options.TimingSampleMilliseconds / 1000;
-        var stallLimit = Math.Max(1, _options.StallFaultMilliseconds / Math.Max(1, _options.WaitTimeoutMilliseconds));
-        var consecutiveTimeouts = 0;
-        var nextTiming = Stopwatch.GetTimestamp();
+        var lastProgress = Stopwatch.GetTimestamp();
+        var waitMilliseconds = Math.Min(_options.WaitTimeoutMilliseconds, _options.StallFaultMilliseconds);
+        var nextTiming = lastProgress;
 
         while (!_stopRequested)
         {
-            if (!_sink.WaitForBufferRequest(_options.WaitTimeoutMilliseconds))
+            var requested = _sink.WaitForBufferRequest(waitMilliseconds);
+            if (_stopRequested)
             {
-                Interlocked.Increment(ref _waitTimeouts);
-                if (++consecutiveTimeouts >= stallLimit)
+                break;
+            }
+
+            var writable = requested ? _sink.GetWritableFrames() : 0;
+            if (writable <= 0)
+            {
+                if (!requested)
                 {
-                    throw new TimeoutException($"Device stopped requesting data for {_options.StallFaultMilliseconds} ms.");
+                    Interlocked.Increment(ref _waitTimeouts);
+                }
+
+                if (Stopwatch.GetElapsedTime(lastProgress).TotalMilliseconds >= _options.StallFaultMilliseconds)
+                {
+                    throw new TimeoutException($"Device did not accept audio for {_options.StallFaultMilliseconds} ms.");
+                }
+
+                if (requested)
+                {
+                    // Misbehaving sinks may continuously signal with no space. Only this exceptional path backs off.
+                    Thread.Sleep(1);
                 }
 
                 continue;
             }
 
-            consecutiveTimeouts = 0;
-            var writable = _sink.GetWritableFrames();
-            if (writable <= 0)
-            {
-                continue;
-            }
-
-            var frames = Math.Min(writable, maxFrames);
-            var src = _readScratch.AsSpan(0, frames * srcChannels);
+            var now = Stopwatch.GetTimestamp();
+            var frames = Math.Min(writable, _bufferFrames);
             var dst = _writeScratch.AsSpan(0, frames * dstChannels);
+            var src = inPlace ? dst : _readScratch.AsSpan(0, frames * srcChannels);
+            var sampleTiming = now >= nextTiming;
+            var processingStart = sampleTiming ? Stopwatch.GetTimestamp() : 0;
 
             // Always read, even when muted, so the cursor stays current and the ring never laps this reader.
             reader.Read(src);
@@ -278,16 +364,26 @@ public sealed class EndpointPipeline : IDisposable
                 mapper.Map(src, dst, frames, _options.Gain);
             }
 
+            if (_stopRequested)
+            {
+                break;
+            }
+
             _sink.Write(dst);
+            lastProgress = now;
+            if (sampleTiming)
+            {
+                Volatile.Write(ref _lastProcessingTicks, Stopwatch.GetTimestamp() - processingStart);
+            }
+
             Interlocked.Add(ref _framesDelivered, frames);
             SyncMuteState();
             Volatile.Write(ref _lastPadding, _sink.GetPaddingFrames());
 
-            var now = Stopwatch.GetTimestamp();
-            if (now >= nextTiming)
+            if (sampleTiming)
             {
                 nextTiming = now + timingInterval;
-                if (_sink.TryGetTiming(out var timing))
+                if (_sink.TryGetTiming(out var timing) && timing.DevicePositionFrames >= 0)
                 {
                     PublishTiming(timing.DevicePositionFrames, timing.HostTimestamp);
                 }
@@ -337,10 +433,11 @@ public sealed class EndpointPipeline : IDisposable
         }
     }
 
-    private void Fail(PipelineState state, Exception ex)
+    private void Fail(PipelineState state, Exception ex, bool append = false)
     {
         var hr = ex.HResult != 0 ? $" (HRESULT 0x{ex.HResult:X8})" : string.Empty;
-        Volatile.Write(ref _error, $"{ex.GetType().Name}: {ex.Message}{hr}");
+        var detail = $"{ex.GetType().Name}: {ex.Message}{hr}";
+        Volatile.Write(ref _error, append && Error is { } original ? $"{original}; stop: {detail}" : detail);
         SetState(state);
     }
 }
