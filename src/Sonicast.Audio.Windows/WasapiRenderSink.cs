@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
@@ -224,10 +225,28 @@ public sealed class WasapiRenderSink : IRenderSink
             return false;
         }
 
-        var frames = _clockFrequency == (ulong)_sampleRate
-            ? (long)position
-            : (long)((UInt128)position * (ulong)_sampleRate / _clockFrequency);
-        timing = new RenderTiming(frames, WasapiFormats.Qpc100nsToStopwatchTicks(qpc));
+        return TryConvertClockObservation(position, _clockFrequency, _sampleRate, qpc, out timing);
+    }
+
+    internal static bool TryConvertClockObservation(
+        ulong position, ulong clockFrequency, int sampleRate, ulong qpc100Nanoseconds, out RenderTiming timing)
+    {
+        timing = default;
+        if (clockFrequency == 0 || sampleRate <= 0 || qpc100Nanoseconds == 0)
+        {
+            return false;
+        }
+
+        // The device and host clocks have separate units. Do not substitute a new host timestamp:
+        // GetPosition paired this position with the QPC time at which it was observed.
+        var frames = (UInt128)position * (uint)sampleRate / clockFrequency;
+        var ticks = (UInt128)qpc100Nanoseconds * (ulong)Stopwatch.Frequency / 10_000_000u;
+        if (frames > long.MaxValue || ticks == 0 || ticks > long.MaxValue)
+        {
+            return false;
+        }
+
+        timing = new RenderTiming((long)frames, (long)ticks);
         return true;
     }
 

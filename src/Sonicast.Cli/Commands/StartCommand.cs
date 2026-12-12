@@ -26,6 +26,7 @@ internal static class StartCommand
         var statsSeconds = args.Number("stats", 0, 3600) ?? 2;
         var allowNative = args.Has("allow-native");
         var volumeTokens = args.Values("volume");
+        var synchronization = SyncCommandOptions.Parse(args);
         args.RejectUnknownOptions();
         if (args.Positionals.Count > 0)
         {
@@ -137,6 +138,19 @@ internal static class StartCommand
             }
         }
 
+        var endpointDelays = synchronization.Resolve(resolver, decision.Targets,
+            synchronization.Profile is null ? null : CalibrationStore.ForCurrentUser(),
+            DateTimeOffset.UtcNow, message => Console.WriteLine("WARNING: " + message));
+
+        if (synchronization.Enabled)
+        {
+            Console.WriteLine("Synchronization is enabled for Sonicast-managed streams only. Buffer/clock status is not proof of acoustic alignment.");
+            if (kind != SourceKind.Tone)
+            {
+                Console.WriteLine("Mirror Mode: the original Windows playback is outside Sonicast and cannot be delayed.");
+            }
+        }
+
         using var instance = SingleInstance.TryAcquire();
         if (instance is null)
         {
@@ -149,7 +163,7 @@ internal static class StartCommand
             duration ??= DefaultToneSeconds;
         }
 
-        using var engine = CreateEngine(backend, kind, allowNative, sourceEndpoint, decision, gains, latencyMs, frequency, (float)amplitude);
+        using var engine = CreateEngine(backend, kind, allowNative, sourceEndpoint, decision, gains, latencyMs, frequency, (float)amplitude, synchronization.Enabled, endpointDelays);
         using var cancel = new CancellationTokenSource();
         ConsoleCancelEventHandler onCancel = (_, e) =>
         {
@@ -190,7 +204,9 @@ internal static class StartCommand
         Dictionary<string, float> gains,
         double latencyMs,
         double frequency,
-        float amplitude)
+        float amplitude,
+        bool synchronize,
+        IReadOnlyDictionary<string, double> endpointDelays)
     {
         var sinks = new List<IRenderSink>(decision.Targets.Count);
         IAudioSource? source = null;
@@ -221,6 +237,8 @@ internal static class StartCommand
                 AllowNative = allowNative,
                 TargetLatencyMilliseconds = latencyMs,
                 Gains = gains,
+                Synchronize = synchronize,
+                EndpointDelayMilliseconds = endpointDelays,
             });
         }
         catch
@@ -418,8 +436,15 @@ internal static class StartCommand
 
             Console.WriteLine($"  {Output.Truncate(e.DisplayName, 28),-28} {e.State,-11} delivered {e.FramesDelivered,9} read {e.FramesRead,9} silence {e.SilenceFrames,8} " +
                               $"underruns {e.Underruns,3} overruns {e.Overruns,3} dropped {e.DroppedFrames,6} ring {e.RingBufferedFrames,6} pad {e.DevicePaddingFrames,5} " +
-                              $"timeouts {e.WaitTimeouts,3} mmcss {(e.RealtimeSchedulingEnabled ? "y" : "n")} drift {Ppm(e.EstimatedDriftPpm)} " +
+                              $"timeouts {e.WaitTimeouts,3} mmcss {(e.RealtimeSchedulingEnabled ? "y" : "n")} drift {Ppm(e.EstimatedDriftPpm, e.Synchronization is not null)} " +
                               $"processing {Ms(e.LastProcessingDuration?.TotalMilliseconds)} (sampled software time)");
+            if (e.Synchronization is { } sync)
+            {
+                Console.WriteLine($"    sync {sync.State} (software); correction {sync.CorrectionPpm:+0.0;-0.0;0.0} ppm, clock {Ppm(sync.EstimatedDriftPpm, adaptive: true)}, " +
+                                  $"clock age {Ms(sync.ObservationAgeMilliseconds)}, fill error {sync.BufferErrorFrames:+0.0;-0.0;0.0} frames, added delay {Ms(e.SyncAddedDelayMilliseconds)}, " +
+                                  $"device queue {Ms(e.EstimatedQueueMilliseconds)} (estimated); acoustic latency unknown");
+            }
+
             if (e.Error is not null)
             {
                 Console.WriteLine($"    error: {e.Error}");
@@ -429,5 +454,6 @@ internal static class StartCommand
 
     private static string Ms(double? v) => v is { } x ? $"{x:0.0} ms" : "n/a";
 
-    private static string Ppm(double? v) => v is { } x ? $"{x:+0.0;-0.0} ppm" : "n/a (needs >= 10 s)";
+    private static string Ppm(double? v, bool adaptive = false) => v is { } x
+        ? $"{x:+0.0;-0.0} ppm" : adaptive ? "n/a (warming up or stale)" : "n/a (needs >= 10 s)";
 }

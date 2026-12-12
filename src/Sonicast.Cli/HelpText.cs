@@ -3,7 +3,7 @@ namespace Sonicast.Cli;
 internal static class HelpText
 {
     public const string Text = """
-        Sonicast (Phase 02 proof of concept) - one stream, multiple devices.
+        Sonicast - one stream, multiple devices.
 
         USAGE
           sonicast list [--all] [--json]
@@ -15,6 +15,11 @@ internal static class HelpText
           sonicast diagnose [--json] [--capture-seconds <s>]
               Non-audible checks: environment, endpoints, render-format probe (Initialize only, never Start),
               optional process-loopback capture level probe (reads levels only, stores nothing).
+          sonicast calibrate set --profile <name> --endpoint <e> --delay-ms <ms> [--uncertainty-ms <ms>]
+          sonicast calibrate list --profile <name> [--json]
+          sonicast calibrate reset --profile <name> [--endpoint <e>]
+              Save, inspect, or reset local manual added delays. No microphone or audio storage.
+              Recheck profiles after a reconnect or format, codec, or routing change.
 
         <endpoint> / <e>: exact endpoint ID, list index (e.g. 2 or #2), or a unique short-ID prefix (>= 4 chars).
           Friendly names are never used for selection because they can be duplicated.
@@ -30,6 +35,10 @@ internal static class HelpText
           --volume <e>=<0..1>      Per-endpoint software gain (repeatable). Never changes Windows volume.
           --latency-ms <ms>        Per-endpoint ring buffering target (default 60).
           --stats <s>              Print diagnostics every <s> seconds (default 2; 0 = only at the end).
+          --sync                   Enable bounded drift correction on Sonicast-managed outputs.
+          --delay <e>=<0..1000>    Added delay in milliseconds per managed target (repeatable; requires --sync).
+          --profile <name>         Load a local calibration profile; explicit --delay overrides it (requires --sync).
+                                   Mirror Mode cannot delay the original Windows playback; acoustic alignment is unverified.
           --allow-native           Process mode only: allow the Windows default output as a target.
                                    WARNING: applications already play there, so audio is DUPLICATED.
 

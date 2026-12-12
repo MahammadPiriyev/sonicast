@@ -18,6 +18,7 @@ internal static class Program
                 "inspect" => InspectCommand.Run(parsed, backend),
                 "start" => StartCommand.Run(parsed, backend),
                 "diagnose" => DiagnoseCommand.Run(parsed, backend),
+                "calibrate" => CalibrateCommand.Run(parsed, backend),
                 "help" or "--help" or "-h" or "/?" => Help(ExitCodes.Ok),
                 _ => throw new UsageException($"Unknown command '{parsed.Command}'."),
             };
