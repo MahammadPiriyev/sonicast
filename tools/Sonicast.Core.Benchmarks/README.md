@@ -13,3 +13,17 @@ Use PowerShell's `$env:DOTNET_TieredCompilation = '0'` before running on Windows
 - **Paced:** A real Sonicast engine, a synthetic tone, and one paced non-audible fake sink per endpoint. The 500 ms startup interval is excluded from frame/counter deltas. The tool checks startup, fault-free delivery of non-silent finite samples, and shutdown. It reports captured and rendered throughput, CPU, process allocations, engine construction/start managed bytes on the calling thread only (fake sinks pre-created), estimated live managed and RSS change, end-window occupancy range across endpoints, and ring underruns, overruns and drops. Wake-lateness p99 includes startup and is affected by the fake sink's `Thread.Sleep`, OS scheduling, and hardware; it is not processing or acoustic latency. CPU, allocations and RSS incorporate harness/CLR overhead, and a short live-memory delta is not a leak test.
 
 The endpoint matrix is 1, 2, 3, 5, 8, 10, 32, and 64 **synthetic** outputs. The benchmark does not establish device capacity, Bluetooth stability, hardware clocks, real acoustic latency, or Windows WASAPI performance.
+
+## Phase 04 synchronization overhead
+
+Build once and run both modes sequentially from the same checkout. Keep the host quiet and use the same SDK and environment for both:
+
+```bash
+DOTNET_TieredCompilation=0 dotnet tools/Sonicast.Core.Benchmarks/bin/Release/net10.0/Sonicast.Core.Benchmarks.dll 3 --phase04=off > /tmp/sync-off.jsonl
+DOTNET_TieredCompilation=0 dotnet tools/Sonicast.Core.Benchmarks/bin/Release/net10.0/Sonicast.Core.Benchmarks.dll 3 --phase04=on > /tmp/sync-on.jsonl
+DOTNET_TieredCompilation=0 dotnet tools/Sonicast.Core.Benchmarks/bin/Release/net10.0/Sonicast.Core.Benchmarks.dll 30 64 --phase04=on --paced-only > /tmp/sync-sustained.jsonl
+```
+
+Without a `--phase04` flag the original nominal-clock scenario remains the default. In the paired Phase 04 runs, compute mode gives both paths the same 1,200 ppm faster source. The off path reads integer frames, while the on path requests a 1.0012 input/output ratio and exercises interpolation, not a unity-rate shortcut. These are CPU/latency microbenchmarks, not a controller or signal-quality benchmark. Paced mode runs the complete Core against independent fake render clocks (deterministic offsets within ±500 ppm) and synthetic coherent clock readings. The report includes end-window correction range; it is distinct from injected absolute device drift. The fake device wake timing is not physical output timing, and these runs do not establish cross-device acoustic synchronization.
+
+Use `--paced-only` when repeating paced trials; it skips the three compute trials per count. Report the mode, time window, sample rate, block size and process CPU definition with results.

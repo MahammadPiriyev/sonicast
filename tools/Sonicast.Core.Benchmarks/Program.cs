@@ -8,16 +8,31 @@ using Sonicast.Core.Rendering;
 
 const int SampleRate = 48000;
 const int BlockFrames = 480;
+const double FractionalRatio = 1.0012;
+bool phase04 = args.Contains("--phase04=on") || args.Contains("--phase04=off");
+bool synchronize = args.Contains("--phase04=on");
+bool pacedOnly = args.Contains("--paced-only");
+if (synchronize && args.Contains("--phase04=off"))
+{
+    throw new ArgumentException("Choose one Phase 04 synchronization mode.", nameof(args));
+}
+
+string[] positional = args.Where(arg => arg is not ("--phase04=on" or "--phase04=off" or "--paced-only")).ToArray();
+if (positional.Length > 2)
+{
+    throw new ArgumentException("Expected [seconds] [endpoint-count] [--phase04=on|off] [--paced-only].", nameof(args));
+}
+
 int[] endpointCounts = [1, 2, 3, 5, 8, 10, 32, 64];
-int seconds = args.Length == 0 ? 3 : int.Parse(args[0], System.Globalization.CultureInfo.InvariantCulture);
+int seconds = positional.Length == 0 ? 3 : int.Parse(positional[0], System.Globalization.CultureInfo.InvariantCulture);
 if (seconds is < 1 or > 120)
 {
     throw new ArgumentOutOfRangeException(nameof(args), "Duration must be 1–120 seconds per endpoint count.");
 }
 
-if (args.Length >= 2)
+if (positional.Length >= 2)
 {
-    int endpoint = int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture);
+    int endpoint = int.Parse(positional[1], System.Globalization.CultureInfo.InvariantCulture);
     if (!endpointCounts.Contains(endpoint))
     {
         throw new ArgumentOutOfRangeException(nameof(args), "Use a count from the endpoint matrix.");
@@ -31,13 +46,17 @@ Console.WriteLine(JsonSerializer.Serialize(new
 {
     kind = "metadata", Runtime = Environment.Version.ToString(), Environment.ProcessorCount,
     sampleRate = SampleRate, blockFrames = BlockFrames, pacedSeconds = seconds,
-    triplicates = 3, computeBlocks = 8000, endpointCounts
+    triplicates = pacedOnly ? 0 : 3, computeBlocks = pacedOnly ? 0 : 8000, endpointCounts,
+    phase04, synchronize, requestedFractionalRatio = phase04 ? FractionalRatio : 1
 }));
-foreach (int n in endpointCounts)
+if (!pacedOnly)
 {
-    for (int trial = 1; trial <= 3; trial++)
+    foreach (int n in endpointCounts)
     {
-        Compute(n, trial);
+        for (int trial = 1; trial <= 3; trial++)
+        {
+            Compute(n, trial);
+        }
     }
 }
 
@@ -52,9 +71,9 @@ void Compute(int n, int trial)
     var ring = new BroadcastRing(2, SampleRate * 2);
     RingReader[] readers = Enumerable.Range(0, n).Select(_ => ring.CreateReader(BlockFrames * 6)).ToArray();
     var mapper = new ChannelMapper(2, 2, 3);
-    var input = new float[BlockFrames * 2];
-    var source = new float[input.Length];
-    var target = new float[input.Length];
+    var input = new float[(BlockFrames + (phase04 ? 1 : 0)) * 2];
+    var source = new float[BlockFrames * 2];
+    var target = new float[source.Length];
     var timestamps = new long[measuredBlocks];
     for (int i = 0; i < input.Length; i++)
     {
@@ -62,6 +81,7 @@ void Compute(int n, int trial)
     }
 
     double checksum = 0;
+    double inputFrameDebt = 0;
     for (int i = 0; i < 3000; i++)
     {
         Block(i);
@@ -83,7 +103,7 @@ void Compute(int n, int trial)
     Array.Sort(timestamps);
     Console.WriteLine(JsonSerializer.Serialize(new
     {
-        kind = "compute", n, trial, framesPerSecond = measuredBlocks * (double)BlockFrames * n / elapsed.TotalSeconds,
+        kind = "compute", n, trial, synchronize, framesPerSecond = measuredBlocks * (double)BlockFrames * n / elapsed.TotalSeconds,
         wallMs = elapsed.TotalMilliseconds, cpuMs, managedBytes = alloc,
         p50Us = QuantileUs(timestamps, 0.50), p95Us = QuantileUs(timestamps, 0.95),
         p99Us = QuantileUs(timestamps, 0.99), fillFrames = readers[0].AvailableFrames,
@@ -93,10 +113,29 @@ void Compute(int n, int trial)
 
     void Block(int i)
     {
-        ring.Write(input);
+        var inputFrames = BlockFrames;
+        if (phase04)
+        {
+            // Both modes see the same slightly faster synthetic producer. Phase accumulation avoids
+            // selecting an all-integer workload for the adaptive renderer.
+            inputFrameDebt += BlockFrames * (FractionalRatio - 1);
+            int extraFrames = (int)inputFrameDebt;
+            inputFrameDebt -= extraFrames;
+            inputFrames += extraFrames;
+        }
+
+        ring.Write(input.AsSpan(0, inputFrames * 2));
         for (int j = 0; j < readers.Length; j++)
         {
-            readers[j].Read(source);
+            if (synchronize)
+            {
+                readers[j].ReadAdaptive(source, FractionalRatio);
+            }
+            else
+            {
+                readers[j].Read(source);
+            }
+
             mapper.Map(source, target, BlockFrames, 0.9f);
             checksum += target[(i + j) % target.Length];
         }
@@ -105,10 +144,11 @@ void Compute(int n, int trial)
 
 void Pace(int n)
 {
-    var sinks = Enumerable.Range(0, n).Select(i => new PacedSink(i, seconds)).ToArray();
+    var sinks = Enumerable.Range(0, n).Select(i => new PacedSink(i, seconds,
+        phase04 ? (i * 233 % 1001) - 500 : 0, phase04)).ToArray();
     long startupAllocatedBefore = GC.GetAllocatedBytesForCurrentThread();
 #pragma warning disable CA2000 // The engine owns and disposes its source.
-    using var engine = new SonicastEngine(new ToneSource(), sinks, new EngineOptions());
+    using var engine = new SonicastEngine(new ToneSource(), sinks, new EngineOptions { Synchronize = synchronize });
 #pragma warning restore CA2000
     var startResult = engine.Start();
     long startupManagedBytes = GC.GetAllocatedBytesForCurrentThread() - startupAllocatedBefore;
@@ -132,7 +172,7 @@ void Pace(int n)
     long frames = after.Endpoints.Sum(s => s.FramesDelivered) - before.Endpoints.Sum(s => s.FramesDelivered);
     Console.WriteLine(JsonSerializer.Serialize(new
     {
-        kind = "paced", n, wallMs = wall.TotalMilliseconds, cpuMs, managedBytes, startupManagedBytes,
+        kind = "paced", n, synchronize, wallMs = wall.TotalMilliseconds, cpuMs, managedBytes, startupManagedBytes,
         managedLiveEstimateDelta = memoryAfter.heap - memoryBefore.heap,
         rssDelta = memoryAfter.rss - memoryBefore.rss,
         framesPerSecond = frames / wall.TotalSeconds,
@@ -144,6 +184,10 @@ void Pace(int n)
         overruns = after.Endpoints.Sum(s => s.Overruns) - before.Endpoints.Sum(s => s.Overruns),
         droppedFrames = after.Endpoints.Sum(s => s.DroppedFrames) - before.Endpoints.Sum(s => s.DroppedFrames),
         failedEndpoints = after.FailedEndpoints, after.SourceFault,
+        minCorrectionPpm = synchronize ? after.Endpoints.Min(s => s.Synchronization?.CorrectionPpm) : null,
+        maxCorrectionPpm = synchronize ? after.Endpoints.Max(s => s.Synchronization?.CorrectionPpm) : null,
+        minInjectedClockPpm = sinks.Min(s => s.ClockPpm),
+        maxInjectedClockPpm = sinks.Max(s => s.ClockPpm),
         wakeP99Us = wakeLateness.Length == 0 ? (double?)null : QuantileUs(wakeLateness, 0.99),
         stopMs, stopProblems = stopProblems.Count
     }));
@@ -170,12 +214,14 @@ TimeSpan ReadCpu()
 static double QuantileUs(long[] sorted, double quantile) =>
     sorted[(int)Math.Ceiling(sorted.Length * quantile) - 1] * (1_000_000d / Stopwatch.Frequency);
 
-sealed class PacedSink(int index, int seconds) : IRenderSink
+sealed class PacedSink(int index, int seconds, int clockPpm, bool reportTiming) : IRenderSink
 {
     private const int Frames = 480;
-    private static readonly long Period = Stopwatch.Frequency / 100;
+    private readonly long _period = (long)Math.Round(Stopwatch.Frequency / (100.0 * (1 + clockPpm / 1_000_000.0)));
     private long _next;
+    private long _start;
     public long[] Lateness { get; } = new long[(seconds + 2) * 100];
+    public int ClockPpm { get; } = clockPpm;
     public int LatenessCount { get; private set; }
     public int NonSilentWrites { get; private set; }
     public int InvalidWrites { get; private set; }
@@ -185,7 +231,12 @@ sealed class PacedSink(int index, int seconds) : IRenderSink
     public int BufferFrames => Frames;
     public double? StreamLatencyMilliseconds => null;
     public void Initialize(int sampleRate) => Format = AudioFormat.Float32(sampleRate, 2);
-    public void Start() => _next = Stopwatch.GetTimestamp() + Period;
+    public void Start()
+    {
+        _start = Stopwatch.GetTimestamp();
+        _next = _start + _period;
+    }
+
     public void Stop() { }
     public void Dispose() { }
     public bool WaitForBufferRequest(int timeoutMilliseconds)
@@ -211,7 +262,7 @@ sealed class PacedSink(int index, int seconds) : IRenderSink
             Lateness[LatenessCount++] = late;
         }
 
-        _next = late > Period * 5 ? now + Period : _next + Period;
+        _next = late > _period * 5 ? now + _period : _next + _period;
         return true;
     }
 
@@ -239,7 +290,15 @@ sealed class PacedSink(int index, int seconds) : IRenderSink
     }
     public bool TryGetTiming(out RenderTiming timing)
     {
-        timing = default;
-        return false;
+        if (!reportTiming)
+        {
+            timing = default;
+            return false;
+        }
+
+        long now = Stopwatch.GetTimestamp();
+        long frames = (long)((now - _start) * (Frames / (double)_period));
+        timing = new RenderTiming(frames, now);
+        return true;
     }
 }
