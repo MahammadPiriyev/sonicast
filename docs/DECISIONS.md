@@ -16,7 +16,7 @@ Format: ID · date · status (`Accepted`, `Proposed`, `Superseded`) · context �
 Status vocabulary: **Accepted** (validated by documentation; low hardware risk), **Provisional** (depends on Phase 02+ hardware experiments), **Deferred**.
 Evidence: `docs/research/*.md` (cited by file name). Experiment IDs (E-…, Q…, V…, U…) are defined in those files.
 
-## D-007 · Accepted — Target framework `net10.0-windows`
+## D-007 · Superseded for Core by D-033 — Target framework `net10.0-windows`
 - **Context:** O-001. .NET 10 is LTS (released 2025-11-11, support to 2028-11-14); .NET 11 is STS; .NET 9 reached end of support 2026-11-10 (LIBRARY-EVALUATION).
 - **Options:** `net10.0-windows`; `net10.0-windows10.0.19041.0`; `net11.0-windows`.
 - **Selected:** `net10.0-windows` (no OS-version suffix). Process loopback is plain COM interop and is guarded at runtime with `OperatingSystem.IsWindowsVersionAtLeast(...)`.
@@ -96,15 +96,15 @@ Evidence: `docs/research/*.md` (cited by file name). Experiment IDs (E-…, Q…
 - **Context:** Windows 11 LE Audio needs OEM drivers; Microsoft "Shared audio" broadcasts to two LE Audio accessories on select PCs and disables other Bluetooth endpoints while active; no general app-level Auracast source API is documented.
 - **Selected:** no special integration. LE Audio and Shared-audio endpoints are handled as ordinary endpoints. Revisit when a public API exists.
 
-## D-023 · Provisional — Desktop UI technology
+## D-023 · Superseded by D-034 — Desktop UI technology
 - **Selected:** WPF + MVVM (CommunityToolkit.Mvvm) for Phase 05; WinUI 3 rejected for now (packaging/runtime overhead), WinForms rejected (UX). Re-validate at Phase 05 start.
 
 ## D-024 · Accepted — Test framework
 - **Selected:** xUnit v3 (`xunit.v3`, Apache-2.0; 4.0.4 verified 2026-12-04 on nuget.org — re-verify at Phase 02 start).
 
 ## D-025 · Open — Licensing
-- **Context:** dependencies so far: NAudio (MIT), xUnit v3 (Apache-2.0), CommunityToolkit.Mvvm (MIT — to re-verify). No copyleft dependencies.
-- **Selected:** decide the project license in Phase 09 (candidates MIT or Apache-2.0). Rule: no GPL/LGPL or non-OSI dependencies without a new decision.
+- **Context:** current application packages include NAudio (MIT) and xUnit v3 (Apache-2.0).
+- **Selected:** decide the project license in Phase 11 (candidates MIT or Apache-2.0). Rule: no GPL/LGPL or non-OSI dependencies without a new decision.
 
 ---
 
@@ -117,7 +117,7 @@ Evidence: `docs/research/*.md` (cited by file name). Experiment IDs (E-…, Q…
 ## D-027 · 2026-12-12 · Accepted — Test runner: xUnit v3 on Microsoft.Testing.Platform
 - **Context:** `xunit.v3` 4.0.4 uses Microsoft.Testing.Platform (MTP); on the .NET 10 SDK, `dotnet test` in VSTest mode fails with "Testing with VSTest target is no longer supported".
 - **Decision:** `global.json` sets `"test": { "runner": "Microsoft.Testing.Platform" }`. Only `xunit.v3` 4.0.4 is referenced; `Microsoft.NET.Test.Sdk` and `xunit.runner.visualstudio` from the plan are **not** used (fewer dependencies).
-- **Consequences:** commands use `dotnet test --solution Sonicast.slnx`; trait filters are `--filter-trait "Category=Hardware"` / `--filter-not-trait "Category=Hardware"`.
+- **Consequences:** commands use `dotnet test --solution Sonicast.slnx` for the solution and `dotnet test --project <path>` for one test project. Trait filters are `--filter-trait "Category=Hardware"` / `--filter-not-trait "Category=Hardware"`.
 
 ## D-028 · 2026-12-12 · Accepted — NAudio 3.3.0 API usage (confirms D-011)
 - **Verified:** NAudio.Core/NAudio.Wasapi 3.3.0 are still the latest stable (MIT, published 2026-10-19; a `22.0.0` NAudio.Wasapi entry is unlisted and ignored). APIs were read from the shipped assemblies and XML docs, not assumed.
@@ -146,6 +146,26 @@ Evidence: `docs/research/*.md` (cited by file name). Experiment IDs (E-…, Q…
 - R5: after every default-device notification and once right after start, the CLI re-reads the Console **and** Multimedia defaults on the control thread and mutes (silence, reader keeps advancing) any process-mode target that became native; unmutes when it no longer is. If the default query fails, the current mute state is kept (never unmute on error). Windows settings are never changed.
 - R7: named mutex `Local\Sonicast.Engine.v1` for `start` and `diagnose`.
 - R9 (deviation): output is hard-clamped at 0 dBFS in `ChannelMapper`; the optional −1 dBFS soft ceiling/limiter is deferred.
+
+---
+
+# Phase 02B decisions
+
+## D-033 · Accepted — Portable Core and Windows audio backend
+
+- **Decision:** target `net10.0` for Core and its tests. Keep the WASAPI backend, Windows CLI, and Windows tests on `net10.0-windows`. The backend references Core and owns Windows endpoint metadata, notifications, native interop and diagnostics. The CLI composes the backend. Core has no dependency on Windows audio or NAudio.
+- **Contracts:** retain existing contracts in Core. Use source endpoint identity for the engine's R1 check and let the sink prepare its render thread and clean up thread-local resources on stop. Backends supply native-output flags and grouping data; Windows roles and interpretation stay in the Windows backend. Keep NAudio.Core and NAudio.Wasapi pinned to 3.3.0 in the backend.
+- **Verification:** run portable xUnit on hosted Windows, Linux, and macOS. Run deterministic Windows backend and CLI tests only on Windows. Run hardware-trait cases locally on a suitable Windows host. See the [Phase 02B report](phases/PHASE-02B.md) for execution results.
+
+## D-034 · Accepted — Avalonia desktop UI and platform roadmap
+
+- **Decision:** use Avalonia with MVVM in Phase 05, superseding the WPF choice in D-023. Keep the engine independent of UI types. Plan PipeWire for Linux and Core Audio for macOS. Plan self-contained, platform-specific application distribution.
+- **Scope:** Phase 02B implements the Core boundary and Windows backend. The UI, additional backends, and distribution work have their own [roadmap stages](ROADMAP.md).
+
+## D-035 · Accepted — Mirror Mode and Managed Mode boundary
+
+- **Decision:** Mirror Mode retains native application playback while rendering eligible captured audio through independent Sonicast pipelines. Retain D-032 safety rules and the Windows `--allow-native` warning.
+- **Future Managed Mode:** require explicit opt-in, a verified isolated input, and ownership of all selected audible pipelines. Platform-specific routing, permission handling, and restoration belong to the backend. Virtual endpoints and driver requirements are separate platform decisions. [Architecture](ARCHITECTURE.md#future-managed-mode)
 
 ---
 

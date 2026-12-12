@@ -1,112 +1,56 @@
 # Sonicast Architecture
 
-> Status: **Phase 02 proof of concept implemented** (console). Hardware-dependent behaviour is still provisional until the PENDING tests in [phases/PHASE-02.md](phases/PHASE-02.md) are done.
-> Decisions: [DECISIONS.md](DECISIONS.md) D-007…D-025. Evidence: [research/](research/). Feasibility: [research/FEASIBILITY-REPORT.md](research/FEASIBILITY-REPORT.md).
+Sonicast is cross-platform by design and Windows-first in implementation. The Windows CLI runs the Phase 02 audio path against the platform-independent Core introduced in Phase 02B. [Decisions](DECISIONS.md) · [Phase 02B](phases/PHASE-02B.md)
 
-## Goals
-- Capture what Windows plays and render it to **N** independently accessible render endpoints at once. There is no fixed limit on N.
-- Keep outputs perceptually aligned despite different latencies and independent clocks.
-- Failure isolation: one slow, failing or disconnected endpoint never stops the others.
-- Lightweight, local, user-mode, driverless.
+## Project boundaries
 
-## Non-goals (current)
-Kernel/virtual drivers, network streaming, cloud/telemetry, per-application routing UI, channel-pair routing (deferred, D-019), LE Audio/Auracast-specific features (D-022).
-
-## Core concept: the render endpoint
-The routable unit is a **Windows render endpoint** (MMDevice ID), not a connector or device category (D-012).
-- A splitter shares one endpoint, so it is not independently controllable.
-- One headset can expose several endpoints, grouped by ContainerId.
-- Transport/category is optional metadata, and `Unknown` endpoints are still routable.
-
-Model fields are split into three kinds:
-- **OS-provided:** ID, name, state, form factor, mix format, ContainerId, StableId.
-- **Inferred:** transport, category.
-- **Runtime:** latency (estimated vs measured), buffer, session, sync and error state.
-
-See [research/ENDPOINT-ABSTRACTION.md](research/ENDPOINT-ABSTRACTION.md).
-
-## Pipeline
-
-```
- ┌──────────────────────────────┐
- │ Capture source                │ primary: process loopback, EXCLUDE Sonicast's own process tree (D-009)
- │                               │ fallback: endpoint loopback of a non-target source endpoint
- └──────────────┬───────────────┘
-                │ float32 frames @ capture mix format + QPC timestamps
-                ▼
- ┌──────────────────────────────┐
- │ Canonical stream / timeline   │ shared QPC timeline (D-017)
- └──────────────┬───────────────┘
-                ▼
- ┌──────────────────────────────┐
- │ Broadcast ring (1 writer)     │ preallocated; per-endpoint read cursors; drop-oldest per reader (D-014)
- └───┬──────────┬──────────┬────┘
-     ▼          ▼          ▼          … N (dynamic)
- ┌────────┐ ┌────────┐ ┌────────┐
- │Pipeline│ │Pipeline│ │Pipeline│  per endpoint, own thread (MMCSS "Audio"):
- │   A    │ │   B    │ │   C    │  read cursor (= delay offset) → channel map → gain
- └───┬────┘ └───┬────┘ └───┬────┘  → [Phase 04: drift control, D-016] → WASAPI shared-mode
-     ▼          ▼          ▼         event-driven render (AUTOCONVERTPCM | SRC_DEFAULT_QUALITY)
-  Endpoint   Endpoint   Endpoint     + health state machine & watchdog (D-015)
-```
-
-## Key rules
-| Concern | Rule | Ref |
+| Project | Target | Responsibility |
 |---|---|---|
-| Recursive capture | EXCLUDE(self) process loopback; with endpoint loopback, the source endpoint is never a target | D-009, D-010 |
-| Doubling on native endpoint | The native endpoint (PoC: Windows default render endpoint, Console/Multimedia role) is excluded from targets unless the user opts in; a running target that becomes default is muted and reported | D-010 |
-| HFP switching | Never open microphones; never use the `Communications` stream category | D-018 |
-| Real-time safety | No allocations, blocking locks, LINQ, logging I/O or exceptions on audio threads | `docs/CODING-STANDARDS.md` |
-| Device count | No constants limiting N; capacity reported at runtime | D-013 |
-| Latency labels | Exactly three labels: `Estimated (OS-reported)` (API-derived), `Measured` (acoustic, with method and n), `User-calibrated` (manual offset) | D-017 |
+| `Sonicast.Core` | `net10.0` | Audio contracts, tone source, bounded broadcast ring, channel mapping, gain, endpoint pipelines, routing rules, lifecycle and diagnostics |
+| `Sonicast.Audio.Windows` | `net10.0-windows` | WASAPI endpoint discovery, metadata and notifications, process and endpoint loopback, render clients, format conversion and probes, COM ownership and MMCSS |
+| `Sonicast.Cli` | `net10.0-windows` | Selects the backend and wires the source, sinks, and endpoint events into the engine |
+| `Sonicast.Core.Tests` | `net10.0` | Portable unit tests and synthetic integration tests |
+| `Sonicast.Audio.Windows.Tests` | `net10.0-windows` | Deterministic Windows backend and CLI tests, plus opt-in non-audible WASAPI device tests |
 
-## Device lifecycle
-`IMMNotificationClient` events are marshalled off the callback thread to a control thread. Each endpoint pipeline runs the following state machine:
+The host references Core and its selected backend. Backends reference Core for `IAudioSource`, `IFrameWriter`, `IRenderSink`, `IEndpointCatalog`, `IEndpointEvents`, and the associated value types. Core has no package or project dependency on a backend. Future PipeWire and Core Audio hosts can use those contracts and document differences in capabilities and scheduling when their backends are designed. The future Avalonia UI interacts with the engine through commands and immutable snapshots.
 
-`Idle → Opening → Running → Faulted(reason) → Recovering → Running | Removed`
+## Endpoints and audio path
 
-- `AUDCLNT_E_DEVICE_INVALIDATED` affects only that pipeline.
-- A default-device change re-validates the feedback rules.
+The routable unit is an independently addressable render endpoint. The backend supplies endpoint identity, friendly name, state, native-output status, optional physical grouping, and mix format. Core treats the ID as an opaque routing key. Several headphones on a passive splitter share one endpoint. An unknown transport remains usable. Windows keeps its MMDevice roles, form factor, and container metadata in its backend. [Endpoint research](research/ENDPOINT-ABSTRACTION.md)
 
-See [research/DEVICE-LIFECYCLE.md](research/DEVICE-LIFECYCLE.md).
-
-## Threading model
-- 1 capture thread.
-- 1 render thread per endpoint.
-- 1 control thread for notifications, commands and diagnostics.
-- The UI (Phase 05) talks to the engine only through commands and immutable state snapshots.
-
-## Phase 02 implementation map
-| Concern | Code (`src/Sonicast.Core/…`) | Notes |
-|---|---|---|
-| Contracts | `Audio/` (`AudioFormat`, `IAudioSource`, `IFrameWriter`), `Endpoints/` (`EndpointInfo`, `IEndpointCatalog`, `IEndpointEvents`), `Rendering/IRenderSink` | NAudio-free; faked in tests |
-| Endpoint discovery | `Windows/WasapiEndpointCatalog`, `Endpoints/EndpointSelector` | Transport only from form factor or parent enumerator (`PKEY_Device_EnumeratorName`), else `Unknown` |
-| Sources | `Capture/ToneSource`, `Capture/ProcessLoopbackSource` (EXCLUDE own tree), `Capture/EndpointLoopbackSource` | Both loopback sources share `Windows/WasapiCaptureLoop` (event-driven, MMCSS, PCM16/24/32→float) |
-| Distribution | `Buffers/BroadcastRing`, `Buffers/RingReader`, `Buffers/ChannelMapper` | D-031 |
-| Rendering | `Rendering/EndpointPipeline`, `Windows/WasapiRenderSink`, `Windows/Mmcss` | One thread per endpoint; shared-mode, event-driven, float32 at the source rate with `AUTOCONVERTPCM \| SRC_DEFAULT_QUALITY` |
-| Feedback rules | `Routing/RoutingValidator`, `Engine/SonicastEngine` (R1 at start, R5 mute) | D-032 |
-| Diagnostics | `Diagnostics/DriftEstimator`, `Rendering/EndpointSnapshot`, `Engine/EngineSnapshot`, `Windows/FormatProbe` | All timing is software-visible; drift and stream latency are labelled *estimated* |
-| CLI | `src/Sonicast.Cli` (`list`, `inspect`, `start`, `diagnose`) | Hand-written parser; control loop handles notifications, stats, Ctrl+C |
-
-Phase 02 simplifications: no `Recovering` state or automatic re-acquisition (a removed/invalidated endpoint goes to `Faulted`; restart required); no hot-add; no QPC timestamps stored in the ring; no synchronization or latency compensation (Phase 04).
-
-## Solution layout (from Phase 02)
-```
-src/
-  Sonicast.Core/          # engine: endpoint catalog, capture, ring, pipelines, lifecycle (no UI deps)
-  Sonicast.Cli/           # Phase 02 console PoC: list | inspect | start | diagnose
-  Sonicast.App/           # WPF app (Phase 05)
-tests/
-  Sonicast.Core.Tests/    # xUnit v3: ring, channel map, routing rules, fake endpoints
+```text
+Capture source → interleaved float32 → bounded single-writer broadcast ring
+                                           ├→ reader → channel map / gain → output A
+                                           ├→ reader → channel map / gain → output B
+                                           └→ reader → channel map / gain → output N
 ```
 
-## Synchronization roadmap
-- **Phase 02:** measure drift and OS-reported latency only.
-- **Phase 04:**
-  - delay faster endpoints to the slowest one;
-  - drift correction, with the actuator chosen by experiment (RATEADJUST or our own resampler);
-  - manual per-endpoint offsets;
-  - latency policy.
-- **Later:** automatic acoustic calibration.
+The capture source owns its capture loop. Each endpoint pipeline uses its own render thread and read cursor. A slow reader drops old frames independently, and the writer never waits. A stalled, failed, or invalidated output faults its pipeline without stopping the other outputs. Failed outputs require a restart. The ring stores frames without timestamps. Device timing samples pair a playback position with a monotonic host timestamp in `Stopwatch` ticks. The reported drift and WASAPI stream latency are estimates. Acoustic synchronization, delay compensation, hot-add and auto-reacquisition are planned.
 
-See [research/SYNCHRONIZATION.md](research/SYNCHRONIZATION.md).
+Windows uses shared-mode, event-driven WASAPI sessions and negotiates format conversion in the backend. The render-thread preparation hook lets the sink register with MMCSS on its owning thread, and the sink releases the registration during stop on that same thread. Notification handlers enqueue work from system callbacks. The CLI consumes it on its control thread. [Device lifecycle research](research/DEVICE-LIFECYCLE.md)
+
+## Mirror Mode
+
+Mirror Mode is the current Windows routing mode. The OS and source applications retain ownership of native playback. Sonicast captures eligible audio and renders copies on the selected targets. It supports process loopback excluding Sonicast's own process tree on Windows build 20348 or later, and loopback of a selected endpoint. Tone generation is available to test outputs independently of capture.
+
+- **R1:** Endpoint loopback cannot render into its captured endpoint. The router validates the target list and the engine independently checks source identity before opening each sink.
+- **R3/R5:** Process loopback blocks the native output by default. Windows maps its Console and Multimedia defaults to the native set. The CLI warns when `--allow-native` permits a duplicate and rechecks native routes when defaults change. A running target that becomes native is muted unless explicitly allowed. A failed read of defaults preserves the current mute state.
+- **R7/R8:** The Windows CLI keeps the single-instance guard and starts capture before render pipelines start playing.
+
+The native path bypasses the engine's pipeline. Sonicast controls its own copies, including their gain and buffering. Applications may route audio directly to a non-default endpoint, so the default-output rule is not a guarantee against every duplication topology. Bluetooth and AUX were heard together with a latency difference in the tested configuration. [Phase 02 observations](phases/PHASE-02.md#9-physical-hardware-validation)
+
+## Future Managed Mode
+
+Managed Mode would give Sonicast ownership of every selected audible output. The input may come from a Sonicast-owned producer or a backend-controlled capture route. For existing application playback, the backend must prove that the original path is isolated or inaudible and that the capture cannot include the engine's own render streams. A usable capture API alone does not establish isolation.
+
+| Platform | Candidate integration and limits |
+|---|---|
+| Windows | Existing loopback captures audio without redirecting the original output. An opt-in dedicated source endpoint is a candidate isolation path. A virtual audio driver would be a separate product and installation decision. [Process loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/) · [Virtual audio devices](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/virtual-audio-devices) |
+| Linux | Evaluate a PipeWire virtual sink or explicit graph routing. WirePlumber policy controls stream targeting and whether routes persist. Check access to the relevant nodes and whether the session policy permits moving and restoring the selected streams. [WirePlumber linking policy](https://pipewire.pages.freedesktop.org/wireplumber/policies/linking.html) · [Stream restoration settings](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/settings.html) |
+| macOS | Evaluate private Core Audio process taps and their mute behavior in an aggregate device. System-audio recording permission and OS support need runtime checks. Verify isolation for the chosen source set and cleanup on stop or failure. [Apple Core Audio taps](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps) |
+
+A future backend would need explicit opt-in, capability and permission checks, isolation verification before render starts, and a record of every route it owns and changes. On stop or partial failure it should release capture and restore only routes it still owns, preserving subsequent user changes. Crash recovery must detect stale sessions and reconcile their changes or guide the user through recovery. The UI should expose whether the native output is controllable, why Managed Mode is unavailable, and whether a route needs restoration. Any virtual endpoint, permission elevation, or driver requirement needs a separate decision. Phase 02B changes no OS audio settings and creates no virtual endpoints.
+
+## Synchronization
+
+Phase 04 will evaluate delaying faster outputs to align with the slowest, per-endpoint calibration, and drift correction. Report measured acoustic values with the method and sample count alongside estimated software timing. [Synchronization research](research/SYNCHRONIZATION.md)

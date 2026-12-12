@@ -1,8 +1,8 @@
 # Phase 02 — Multi-endpoint audio proof of concept
 
-**Status: IMPLEMENTATION COMPLETE — HARDWARE VALIDATION PENDING.**
+**Status: COMPLETE FOR THE TESTED WINDOWS CONFIGURATION.**
 Plan: [PHASE-02-PLAN.md](PHASE-02-PLAN.md). Decisions: D-026…D-032 in [../DECISIONS.md](../DECISIONS.md).
-Nothing in this report is a physical audio result unless it is explicitly marked as one; none is yet.
+Sections 1–8 describe the original Phase 02 implementation and automated baseline. Section 9 records the later maintainer-confirmed physical observations. See the [Phase 02B report](PHASE-02B.md) for the current project layout and subsequent verification.
 
 ## 1. Environment (verified 2026-12-12)
 | Item | Result |
@@ -32,7 +32,7 @@ src/Sonicast.Core/   Audio/ Endpoints/ Capture/ Buffers/ Rendering/ Routing/ Dia
 src/Sonicast.Cli/    Program, ParsedArgs, Commands/{List,Inspect,Start,Diagnose}Command, SingleInstance, LevelMeter
 tests/Sonicast.Core.Tests/  Buffers/ Diagnostics/ Routing/ Capture/ Engine/ Cli/ Fakes/ Hardware/
 ```
-Map of responsibilities: [../ARCHITECTURE.md](../ARCHITECTURE.md#phase-02-implementation-map).
+Current map of responsibilities: [../ARCHITECTURE.md](../ARCHITECTURE.md#project-boundaries).
 
 ## 4. Implementation summary
 - **Endpoint discovery:** `WasapiEndpointCatalog` returns ID, name, state, per-role default flags, mix format (rate, channels, mask, representation), form factor, container ID and an optional transport. Transport comes only from the form factor (HDMI/DP) or the parent device enumerator (`USB`, `BTH*`, `HDAUDIO`, `SWD`/`ROOT`); anything else, e.g. `INTELAUDIO` (Intel SST), stays `Unknown` with the evidence shown. Selection uses exact ID, list index or a unique short-ID prefix, never names.
@@ -130,7 +130,10 @@ One thread per endpoint; memory flat in N; no code-level endpoint limit found (v
 
 Default-endpoint change during playback is handled by muting/unmuting (R5); robust automatic re-routing is not attempted. Endpoint removal/invalidation faults that pipeline only; re-acquisition needs a restart (Phase 06).
 
-## 9. Physical hardware validation — all PENDING
+## 9. Physical hardware validation
+
+The maintainer confirmed simultaneous Bluetooth and AUX playback, system-audio capture, and duplicate-free mirroring in the tested configuration. An audible latency difference remained. The report includes no acoustic measurements, exact device IDs, or run logs from those listening tests. Multiple concurrent Bluetooth headphones remain unverified. The procedure below describes the planned Phase 02 scenarios. Use the separate [Phase 02B checklist](../TESTING.md#phase-02b-physical-regression) for regression checks after the refactor.
+
 Safety first (HW-SAFE-00): Windows volume ≤ 20 %, AirPods **not in the ears** for the first run (hold them near your ear), short durations. Sonicast never changes Windows volume or default devices. Run in PowerShell from the repo root.
 
 ```powershell
@@ -173,7 +176,7 @@ dotnet run --project src/Sonicast.Cli -c Release -- diagnose --capture-seconds 1
 # HW-FN-06 (optional): during HW-POC-01 with --duration 60, switch the AirPods off; only that endpoint becomes Faulted, S continues.
 ```
 
-Extended targets (BT + AUX, BT + USB, 2–5 Bluetooth headphones, multiple AUX/USB, ≥ 5 mixed endpoints) use the same `start` command with more `--targets`; they remain PENDING in [../TESTING.md](../TESTING.md) and are not required for Phase 02.
+The maintainer's report confirms BT + AUX playback. The acoustic offset in the mixed-device procedure and extended configurations such as BT + USB, multiple Bluetooth headphones, multiple AUX/USB, and ≥ 5 mixed endpoints remain pending in the [hardware test matrix](../TESTING.md).
 
 ## 10. Acceptance status
 | Criterion | Status |
@@ -183,8 +186,8 @@ Extended targets (BT + AUX, BT + USB, 2–5 Bluetooth headphones, multiple AUX/U
 | Dynamic endpoint selection | MET |
 | Tone generation | MET (automated); audibility PENDING |
 | Bounded broadcast buffer | MET |
-| Independent rendering pipelines | MET (simulated); real devices PENDING |
-| At least one system-capture mechanism | MET (automated, non-audible: process loopback activates and captures); content PENDING |
+| Independent rendering pipelines | MET (simulated); simultaneous Bluetooth and AUX playback confirmed |
+| At least one system-capture mechanism | MET (automated); system-audio capture confirmed by maintainer |
 | Feedback-prevention rules | MET (unit, engine and CLI) |
 | Error isolation | MET (simulated); physical removal PENDING |
 | Graceful cancellation | MET (simulated + CLI duration path); Ctrl+C PENDING |
@@ -192,6 +195,6 @@ Extended targets (BT + AUX, BT + USB, 2–5 Bluetooth headphones, multiple AUX/U
 | No arbitrary endpoint-count limit | MET (review + tests up to 64 sinks) |
 | Independent review | MET (APPROVE WITH CHANGES; changes applied) |
 | HW-POC-01 | **PENDING** |
-| HW-POC-02 | **PENDING** |
+| HW-POC-02 | System capture and duplicate-free mirroring confirmed for the tested configuration. The specific procedure variant and quantitative criteria are unrecorded. |
 
-**Phase 02: IMPLEMENTATION COMPLETE — HARDWARE VALIDATION PENDING.** Phase 03 has not been started and needs explicit approval.
+Phase 02 delivered the Windows proof of concept and met the reported mixed-output playback goal. The remaining hardware and synchronization work is tracked in the [roadmap](../ROADMAP.md).

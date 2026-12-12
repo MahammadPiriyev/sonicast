@@ -16,20 +16,70 @@
 |---|---|---|---|
 | Unit | Broadcast ring, channel mapping, routing/feedback rules (R1–R5, R8), endpoint model | xUnit v3 | Local + CI |
 | Integration | Engine with fake capture and fake sinks, N = 1…64 (no MMCSS registration) | xUnit v3 | Local + CI |
-| Device | Real WASAPI enumeration, capture and render on the dev machine | xUnit `[Trait("Category","Hardware")]`, excluded from CI | Local only |
+| Windows unit and integration | CLI parsing and endpoint resolution, backend policy and format helpers | xUnit v3 | Windows local + CI |
+| Device | WASAPI enumeration, loopback capture and render setup without starting playback | Windows xUnit `[Trait("Category","Hardware")]` | Windows local |
 | Manual hardware | Audibility, sync, BT/USB/AUX behaviour, hot-plug, sleep/resume | Matrix below | Manual |
 | Soak / scalability | Long runs; CPU and memory per endpoint count | `dotnet-counters`, ETW/WPA, PoC `--stats` | Local |
 
-## Standard verification commands (Phase 02+)
-The test project uses xUnit v3 on Microsoft.Testing.Platform (D-027), so `dotnet test` needs `--solution` and the MTP trait filters.
+## Standard verification commands
+
+Both test projects use xUnit v3 on Microsoft.Testing.Platform (D-027). On Windows run:
+
 ```powershell
-dotnet --list-sdks                                   # 10.0.405 (global.json)
+dotnet --version
 dotnet restore Sonicast.slnx
-dotnet build Sonicast.slnx -c Release -warnaserror
-dotnet test --solution Sonicast.slnx -c Release --filter-not-trait "Category=Hardware"   # CI-safe
-dotnet test --solution Sonicast.slnx -c Release --filter-trait "Category=Hardware"       # local, real devices, NON-AUDIBLE
+dotnet build Sonicast.slnx -c Debug --no-restore -warnaserror
+dotnet build Sonicast.slnx -c Release --no-restore -warnaserror
+dotnet test --project tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj -c Release --no-build
+dotnet test --project tests/Sonicast.Audio.Windows.Tests/Sonicast.Audio.Windows.Tests.csproj -c Release --no-build --filter-not-trait "Category=Hardware"
+dotnet test --project tests/Sonicast.Audio.Windows.Tests/Sonicast.Audio.Windows.Tests.csproj -c Release --no-build --filter-trait "Category=Hardware"
 ```
-Hardware-trait tests never start a render stream: they enumerate, initialize-without-start, write silence into an unstarted buffer, and capture loopback levels for about 1 s. Nothing audible is produced and no audio is stored.
+
+For the portable suite on Windows, Linux or macOS:
+
+```text
+dotnet restore tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj
+dotnet build tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj -c Release --no-restore -warnaserror
+dotnet test --project tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj -c Release --no-build
+```
+
+The [CI workflow](../.github/workflows/ci.yml) runs the portable commands on Windows, Ubuntu and macOS. The Windows job builds the solution and runs the Windows test project with the hardware trait excluded. The seven hardware-trait cases need a suitable Windows machine. They enumerate endpoints, start loopback capture briefly, initialize render sessions and write silence into an unstarted buffer. They start no render stream and store no audio.
+
+## Phase 02B physical regression
+
+**Status for all four checks: PENDING HUMAN.** The [Phase 02 observations](phases/PHASE-02.md#9-physical-hardware-validation) cover the earlier build. These commands are for a separate human run on the refactored build.
+
+Run from the repo root in PowerShell after building Release. Follow HW-SAFE-00 below. Keep both devices at low volume, keep headphones out of your ears during the first run, and stop on unexpected sound. Connect one Bluetooth stereo endpoint and one independently addressable AUX output. Use the CLI list to enter their current indices locally. Avoid the Bluetooth hands-free endpoint.
+
+```powershell
+dotnet run --project src/Sonicast.Cli -c Release --no-build -- list
+$bt = Read-Host 'Bluetooth stereo endpoint index'
+$aux = Read-Host 'AUX endpoint index'
+```
+
+| Check | Setup and expected result |
+|---|---|
+| Two-device test tone | Both outputs play the low-level tone. Both target pipelines report delivery. The audible offset may remain. |
+| Bluetooth and AUX system-audio mirroring | Use a third endpoint already configured as the native output, with both Bluetooth and AUX as non-default targets. Play a low-volume clip on the native route and pause it during the run. Both target pipelines deliver audio and stop producing audible content when the clip pauses. |
+| Duplicate-free playback | In a setup with AUX already configured as the native output and Bluetooth as the non-default target, play a low-volume clip. AUX keeps one native copy and Bluetooth plays the Sonicast copy. Only Bluetooth appears as a Sonicast target. |
+| Unsafe endpoint-loopback rejection | Stop the source clip first. The command must exit 2 with an R1 error before opening a render stream. |
+
+```powershell
+# Two-device test tone
+dotnet run --project src/Sonicast.Cli -c Release --no-build -- start --source tone --targets $bt $aux --amplitude 0.05 --duration 10 --stats 2
+
+# System-audio mirroring with a separate native endpoint
+dotnet run --project src/Sonicast.Cli -c Release --no-build -- start --source process --targets $bt $aux --duration 30 --stats 2
+
+# Duplicate-free playback with AUX as the native endpoint
+dotnet run --project src/Sonicast.Cli -c Release --no-build -- start --source process --targets $bt --duration 30 --stats 2
+
+# Unsafe endpoint-loopback rejection
+dotnet run --project src/Sonicast.Cli -c Release --no-build -- start --source "endpoint:${aux}" --targets $aux $bt --duration 3
+$LASTEXITCODE
+```
+
+After any device or default change, run `list` again and re-enter the indices. If a required native-route setup is unavailable, leave that check pending.
 
 ## Automated scalability (simulated)
 | ID | Scenario | Expected | Status |
@@ -41,10 +91,10 @@ Hardware-trait tests never start a render stream: they enumerate, initialize-wit
 
 # Hardware test matrix
 
-**Status of every row: `PENDING`.** No physical tests have been performed; Phase 01 was research only.
+The maintainer confirmed simultaneous Bluetooth and AUX playback, system-audio capture, and duplicate-free mirroring in the tested Phase 02 configuration. An audible latency difference remains. Row-specific procedures, quantitative criteria, and multi-Bluetooth cases below remain `PENDING` where their results were not recorded. [Phase 02 observations](phases/PHASE-02.md#9-physical-hardware-validation)
 
 - CLI syntax as implemented in Phase 02 (D-030): `start --source <tone|process|endpoint:<e>> --targets <e> [<e> ...]`; targets may be space- or comma-separated. Run from the repo root as `dotnet run --project src/Sonicast.Cli -c Release -- <command>` (shown below as `sonicast <command>`).
-- **Phase** column: `PoC` = required or possible in Phase 02; `03+`, `04`, `06`, `07` = later phases; `Info` = documentation only, with no pass/fail.
+- **Phase** column: `PoC` = required or possible in Phase 02; `03+`, `04`, `06`, `09` = later phases; `Info` = documentation only, with no pass/fail.
 
 ## Safety and data rules (apply to every row)
 - Hardware tests are executed manually.
@@ -86,7 +136,7 @@ Hardware-trait tests never start a render stream: they enumerate, initialize-wit
 | ID | Scenario | Prerequisites / hardware | Steps | Expected | Metrics | Pass / fail | Phase | Status |
 |---|---|---|---|---|---|---|---|---|
 | HW-POC-01 | Fan-out with internal test source | Any 2 render endpoints | `start --source tone --targets i1 i2 --duration 10 --stats 2` (exact commands in PHASE-02.md) | Tone or click heard on both | M | G on both endpoints | PoC (acceptance) | PENDING |
-| HW-POC-02 | System capture to ≥ 2 Sonicast targets | Setup (a) 3 endpoints with default = non-target, or (c) `--allow-native` | P with `--source process` | Music heard on both targets (plus native doubling in (c)) | M | G; in setup (a) the non-target default endpoint has no echo | PoC (acceptance) | PENDING |
+| HW-POC-02 | System capture to ≥ 2 Sonicast targets | Setup (a) 3 endpoints with default = non-target, or (c) `--allow-native` | P with `--source process` | Music heard on both targets (plus native doubling in (c)) | M | G; in setup (a) the non-target default endpoint has no echo | PoC (acceptance) | System capture and duplicate-free mirroring confirmed in tested setup; exact procedure variant and metrics unrecorded |
 | HW-CAP-01 | E-CAP-1: EXCLUDE scope on a non-default endpoint | 2 endpoints X, Y; tone-generator app | Default = Y; play a tone from the app to X; run the `diagnose` capture-scope probe with EXCLUDE(self); repeat with INCLUDE(tone-app PID) | Tone present in EXCLUDE capture → scope covers all endpoints | RMS per mode | Tone RMS > −60 dBFS confirms all-endpoint scope. Otherwise record the X-1 finding and switch to the endpoint-loopback fallback | PoC | PENDING |
 | HW-CAP-02 | E-CAP-7 / E-FB-1: own-render exclusion | Endpoint A + default endpoint | Sonicast renders a tone to A, captures with EXCLUDE(self); repeat on the default endpoint | Sonicast's tone absent from the capture | RMS | RMS ≤ −80 dBFS | PoC | PENDING |
 | HW-CAP-03 | E-CAP-5: capture vs endpoint volume/mute (X-4) | Any endpoint | Tone playing; endpoint volume 100 % → 10 % → mute | Record behaviour | RMS per step | Info: record whether RMS changes (> 1 dB) | PoC | PENDING |
@@ -140,7 +190,7 @@ Expected result for every row: all targets audible. Record the measured offset w
 
 | ID | Scenario | Prerequisites / hardware | Steps | Expected | Metrics | Pass / fail | Phase | Status |
 |---|---|---|---|---|---|---|---|---|
-| HW-MIX-01 | BT + AUX | 1 BT, 1 wired | P + click track; HW-SYNC-01 | Both play; offset audible before calibration | M, measured offset | G; offset recorded | PoC | PENDING |
+| HW-MIX-01 | BT + AUX | 1 BT, 1 wired | P + click track; HW-SYNC-01 | Both play; offset audible before calibration | M, measured offset | G; offset recorded | PoC | Simultaneous playback and audible offset confirmed; quantified offset PENDING |
 | HW-MIX-02 | BT + USB | 1 BT, 1 USB | As MIX-01 | Both play | M, offset | G | PoC | PENDING |
 | HW-MIX-03 | AUX + USB | 1 wired, 1 USB | As MIX-01 | Both play | M, offset | G | PoC | PENDING |
 | HW-MIX-04 | BT + built-in speaker | Laptop | As MIX-01 (default output = a third endpoint, or `--allow-native`) | Both play | M, offset | G | PoC | PENDING |
@@ -173,7 +223,7 @@ Expected result for every row: all targets audible. Record the measured offset w
 | HW-FN-09 | Per-endpoint volume | 2 targets | Restart with `--volume i1=0.3` (PoC); live slider (05) | Only that endpoint is quieter | Perceived level | Independent per endpoint | PoC / 05 | PENDING |
 | HW-FN-10 | Buffer underrun under CPU load | 2 targets; CPU stress tool (e.g. a PowerShell busy loop on every core) | P; 100 % CPU on all cores for 2 min | Underruns counted and reported; recovery after the load stops | Underruns | Counter increments under load; ≤ 1 underrun per 5 min after the load stops | PoC | PENDING |
 | HW-FN-11 | Overrun on one endpoint | 2 targets; PoC test hook that stalls one sink, or power off a BT target | Stall one pipeline for 5 s | Drop-oldest on that endpoint only | Overruns per endpoint | Other endpoint has no underrun increase | PoC | PENDING |
-| HW-FN-12 | Extended playback (soak) | 2+ targets; attended at low volume | Run 8 h | Stable | Working set, handles, underruns, drift over time | After warm-up: working-set growth < 5 %; handles flat ±5 %; ≤ 1 underrun per hour per endpoint | 07 | PENDING |
+| HW-FN-12 | Extended playback (soak) | 2+ targets; attended at low volume | Run 8 h | Stable | Working set, handles, underruns, drift over time | After warm-up: working-set growth < 5 %; handles flat ±5 %; ≤ 1 underrun per hour per endpoint | 09 | PENDING |
 | HW-FN-13 | Sleep and resume | 2 targets | Sleep during playback, then resume | No hang or crash; each pipeline is `Running` or `Faulted` with a logged reason within 10 s of resume | Lifecycle log | As expected | PoC | PENDING |
 | HW-FN-14 | Partial endpoint failure | 3 targets | Unplug one target, or disable it in Device Manager (manual opt-in; re-enable afterwards) | That pipeline `Faulted`; others continue | M | No gap > 1 s on the others | PoC | PENDING |
 | HW-FN-15 | Long silence | 2 targets | Pause all sources for 60 s, then resume | Capture resumes; no stuck pipeline; no noise during silence | M | Audio within 1 s of resume | PoC | PENDING |

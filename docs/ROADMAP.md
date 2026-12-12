@@ -7,14 +7,17 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 |---|---|---|
 | 00 | Initialization | Complete (commit 07ad667) |
 | 01 | Research and Feasibility | Complete — CONDITIONAL GO |
-| 02 | Proof of Concept | Implementation complete — hardware validation pending ([PHASE-02.md](phases/PHASE-02.md)) |
-| 03 | Core Audio Engine | Not started |
-| 04 | Synchronization Engine | Not started |
-| 05 | Desktop Application | Not started |
-| 06 | Device Lifecycle | Not started |
-| 07 | Testing and Optimization | Not started |
-| 08 | Packaging | Not started |
-| 09 | Open-Source Release | Not started |
+| 02 | Windows Proof of Concept | Complete for the tested Bluetooth and AUX configuration ([PHASE-02.md](phases/PHASE-02.md)) |
+| 02B | Cross-platform architecture | Implemented and locally verified. Hosted CI and physical regression pending. [Report](phases/PHASE-02B.md) |
+| 03 | Production Core Audio Engine | Planned |
+| 04 | Synchronization and latency compensation | Planned |
+| 05 | Avalonia desktop UI | Planned |
+| 06 | Device lifecycle management | Planned |
+| 07 | Linux audio backend | Planned |
+| 08 | macOS audio backend | Planned |
+| 09 | Cross-platform testing and optimization | Planned |
+| 10 | Packaging and distribution | Planned |
+| 11 | Public release | Planned |
 
 ## Phase 00 — Initialization
 - **Objectives:** repository structure, coding standards, documentation.
@@ -36,30 +39,44 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 - **Dependencies:** Phase 01 decisions; SDK prerequisite (D-008).
 - **Report:** [phases/PHASE-02.md](phases/PHASE-02.md). Carried into Phase 03+: endpoint re-acquisition (06), ring timestamps and drift actuator (04), −1 dBFS limiter, multichannel downmix.
 
-## Phase 03 — Core Audio Engine
+## Phase 02B — Cross-platform architecture
+
+- **Objectives:** isolate WASAPI/NAudio and Windows ownership from a portable Core while keeping the Windows CLI and its Mirror Mode behavior.
+- **Deliverables:** separate Core, backend, host and test project boundaries. Configure hosted Windows/Linux/macOS portable CI and Windows-only deterministic backend and CLI checks.
+- **Acceptance:** warning-free Debug and Release builds, preserved audio safety and automated coverage, independent review, and a recorded Windows physical regression checklist. [Phase 02B report](phases/PHASE-02B.md)
+
+## Phase 03 — Production Core Audio Engine
 - **Objectives:** device discovery, capture, routing, playback, format conversion, independent per-device output pipelines.
 - **Deliverables:** `src/Sonicast.Core` library + unit tests behind audio abstractions.
 - **Acceptance:** unit tests green; one failing endpoint does not stop the others; hardware smoke test passes.
 
-## Phase 04 — Synchronization Engine
+## Phase 04 — Synchronization and latency compensation
 - **Objectives:** latency measurement, per-device delay buffers, clock drift correction (adaptive resampling), synchronization.
 - **Acceptance:** measured (not estimated) inter-device offset reported with method; drift bounded over a 60-minute run. Measured vs estimated values clearly labelled.
 
-## Phase 05 — Desktop Application
-- **Objectives:** WPF + MVVM UI: device selection, per-device volume/delay, routing status, system tray.
+## Phase 05 — Avalonia desktop UI
+- **Objectives:** Avalonia plus MVVM for device selection, per-device volume and delay, routing status, and a system tray.
 - **Acceptance:** keyboard accessible, screen-reader labels, light/dark aware, idle CPU near zero.
 
-## Phase 06 — Device Lifecycle
+## Phase 06 — Device lifecycle management
 - **Objectives:** hot-plug, Bluetooth reconnect, default-device changes, state recovery, graceful errors.
 - **Acceptance:** documented hardware scenarios (unplug/replug, BT power cycle, sleep/resume) pass on real devices.
 
-## Phase 07 — Testing and Optimization
+## Phase 07 — Linux audio backend
+
+- **Objectives:** implement and verify PipeWire endpoint discovery, eligible capture, rendering, and lifecycle handling on supported Linux configurations.
+
+## Phase 08 — macOS audio backend
+
+- **Objectives:** implement and verify Core Audio endpoint discovery, eligible capture, rendering, permissions, and lifecycle handling on supported macOS versions.
+
+## Phase 09 — Cross-platform testing and optimization
 - **Objectives:** reliability, audio quality (glitch counting), latency, CPU, memory, thread safety, long-running (≥8h) stability.
 
-## Phase 08 — Packaging
-- **Objectives:** installer, release binaries, GitHub Actions build/test/release workflows.
+## Phase 10 — Packaging and distribution
+- **Objectives:** produce self-contained, platform-specific packages and prepare release workflows.
 
-## Phase 09 — Open-Source Release
+## Phase 11 — Public release
 - **Objectives:** license decision, CONTRIBUTING, CODE_OF_CONDUCT, public docs, release notes.
 
 ## Phase completion protocol

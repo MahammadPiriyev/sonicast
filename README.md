@@ -2,9 +2,9 @@
 
 > **One stream. Multiple devices.**
 
-Sonicast is an open-source Windows desktop application that streams system audio to
-multiple audio output devices at the same time — Bluetooth headphones, wired AUX/USB
-headphones, external and built-in speakers, or any other compatible Windows audio endpoint.
+Sonicast routes desktop audio to multiple independent outputs at the same time. The
+current Windows console prototype supports compatible Bluetooth, wired AUX/USB,
+built-in, and external audio endpoints.
 
 The goal is a lightweight, reliable, low-latency audio routing and synchronization engine
 with a premium, minimal desktop experience. It runs fully locally: no accounts, no cloud,
@@ -12,31 +12,32 @@ no telemetry, no kernel drivers (user-mode first).
 
 ## Status
 
-**Phase 02 — Proof of Concept: implementation complete, hardware validation pending.**
-A console prototype renders one audio source to any number of selected Windows render endpoints, each through its own pipeline. Simultaneous playback on real devices has **not yet been confirmed** by a listening test. See [docs/phases/PHASE-02.md](docs/phases/PHASE-02.md) and [docs/PROGRESS.md](docs/PROGRESS.md).
+The maintainer confirmed simultaneous Bluetooth and AUX playback, system-audio capture, and duplicate-free mirroring in the tested Phase 02 configuration. An audible delay remains between the outputs. [Phase 02 report](docs/phases/PHASE-02.md)
+
+Phase 02B separates the portable audio engine from the Windows backend. Windows is the supported audio platform. PipeWire on Linux and Core Audio on macOS are planned. [Phase 02B report](docs/phases/PHASE-02B.md)
 
 ## Build and run (prototype)
 
-Requires Windows 10 build 20348+ / Windows 11 and the .NET 10 SDK (`global.json` pins 10.0.405).
+The Windows CLI uses the .NET 10 SDK (`global.json` pins 10.0.405). The process-loopback source requires Windows build 20348 or later.
 
 ```powershell
-dotnet build Sonicast.slnx -c Release -warnaserror
-dotnet test --solution Sonicast.slnx -c Release --filter-not-trait "Category=Hardware"
+dotnet restore Sonicast.slnx
+dotnet build Sonicast.slnx -c Release --no-restore -warnaserror
+dotnet test --solution Sonicast.slnx -c Release --no-build --filter-not-trait "Category=Hardware"
 
 dotnet run --project src/Sonicast.Cli -c Release -- help
 dotnet run --project src/Sonicast.Cli -c Release -- list
 dotnet run --project src/Sonicast.Cli -c Release -- inspect 1
 dotnet run --project src/Sonicast.Cli -c Release -- diagnose            # non-audible
-# Audible: start at low volume.
-dotnet run --project src/Sonicast.Cli -c Release -- start --source tone --targets 1 2 --duration 10
-dotnet run --project src/Sonicast.Cli -c Release -- start --source process --targets 1 2
 ```
 
-Source modes: `tone` (safe test tone), `process` (all system audio except Sonicast's own; the Windows default output is refused as a target unless `--allow-native`, because audio would play twice there), `endpoint:<e>` (loopback of one endpoint, which can never also be a target). Endpoints are selected by list index, exact ID or short-ID prefix. Known limitations: no synchronization or latency compensation yet (outputs can be audibly offset, especially Bluetooth); a removed device stops its own output until restart; multichannel sources are reduced to front left/right.
+**Mirror Mode** leaves application playback on its native output and copies eligible audio to selected endpoints. Use `--source process` to capture eligible system audio while excluding Sonicast's own process tree, or `--source endpoint:<e>` to capture one endpoint. Endpoint loopback always rejects its own source as a target. Process loopback rejects the native Console and Multimedia defaults as targets unless you explicitly accept doubled playback with `--allow-native`. The `tone` source generates a test signal. Select endpoints by list index, exact ID, or short-ID prefix.
 
-## Stack (Phase 01 decisions)
+Synchronization and latency compensation are planned. A removed device's pipeline stops until restart. Multichannel capture is reduced to front left/right for stereo targets. For audible checks, follow the prerequisites and commands in the [hardware regression checklist](docs/TESTING.md#phase-02b-physical-regression).
 
-C# / .NET 10 LTS (`net10.0-windows`) · WASAPI (process loopback + shared-mode rendering) · NAudio.Core/NAudio.Wasapi · WPF + MVVM · xUnit v3 · GitHub Actions — user-mode, no drivers.
+## Stack
+
+C# and .NET 10 LTS, with a `net10.0` Core and a `net10.0-windows` WASAPI backend using NAudio. Tests use xUnit v3. GitHub Actions is configured to build and test the Core on Windows, Linux, and macOS and check the Windows backend and CLI on Windows. Avalonia with MVVM and self-contained platform-specific distribution are planned. [CI workflow](.github/workflows/ci.yml)
 
 ## What "multiple devices" means
 Sonicast targets any number of **independently accessible Windows audio render endpoints** (Bluetooth, USB, analog jacks exposed as separate endpoints, HDMI/DisplayPort, built-in speakers). Headphones on a passive splitter share one endpoint. Multiple simultaneous Bluetooth headphones depend on Windows, the Bluetooth radio and drivers, and are **not yet verified** — see the [compatibility matrix](docs/research/MULTI-DEVICE-COMPATIBILITY.md).
@@ -45,8 +46,11 @@ Sonicast targets any number of **independently accessible Windows audio render e
 
 | Path | Purpose |
 |---|---|
-| `src/` | Application and library source (from Phase 02) |
-| `tests/` | Automated tests (from Phase 02) |
+| `src/Sonicast.Core/` | Portable audio contracts, routing, buffering, rendering pipelines, and diagnostics |
+| `src/Sonicast.Audio.Windows/` | Windows endpoint discovery, capture, render, and diagnostics |
+| `src/Sonicast.Cli/` | Windows console host and backend composition |
+| `tests/Sonicast.Core.Tests/` | Portable unit and simulated integration tests |
+| `tests/Sonicast.Audio.Windows.Tests/` | Windows backend and CLI tests, including local non-audible device tests |
 | `docs/` | Architecture, roadmap, decisions, progress, testing strategy, research |
 | `docs/phases/` | Per-phase plans and completion reports |
 | `docs/research/` | Research findings with sources |
@@ -61,4 +65,4 @@ Sonicast targets any number of **independently accessible Windows audio render e
 
 ## License
 
-Not yet decided — tracked as an open decision for Phase 09 (see [docs/DECISIONS.md](docs/DECISIONS.md)).
+The project license is an open decision for Phase 11. [Decision log](docs/DECISIONS.md#d-025--open--licensing)
