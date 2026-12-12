@@ -34,6 +34,14 @@ public sealed record EngineOptions
     public IReadOnlyDictionary<string, double> EndpointDelayMilliseconds { get; init; } =
         new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Calibrated output latency per endpoint ID in milliseconds beyond what the OS stream reports (for example
+    /// Bluetooth transport, codec, DAC and acoustic path). Used for automatic alignment and the A/V offset;
+    /// evidence <see cref="Diagnostics.LatencyEvidence.Calibrated"/>. Missing endpoints are treated as unknown.
+    /// </summary>
+    public IReadOnlyDictionary<string, double> EndpointOutputLatencyMilliseconds { get; init; } =
+        new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Optional per-endpoint gain in [0, 1], keyed by exact endpoint ID; default 1.</summary>
     public IReadOnlyDictionary<string, float> Gains { get; init; } = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
 

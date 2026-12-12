@@ -1,4 +1,5 @@
 using Sonicast.Core.Audio;
+using Sonicast.Core.Diagnostics;
 using Sonicast.Core.Rendering;
 
 namespace Sonicast.Core.Engine;
@@ -40,4 +41,14 @@ public sealed record EngineSnapshot
     public int FailedEndpoints { get; init; }
     /// <summary>Per-endpoint snapshots, in target order.</summary>
     public required IReadOnlyList<EndpointSnapshot> Endpoints { get; init; }
+
+    /// <summary>
+    /// <see cref="Synchronization.SyncMode.VideoSync"/> only: audio offset in milliseconds that a media player should
+    /// apply so its video matches the slowest managed endpoint's presentation (positive = audio is late by this much).
+    /// Null when unavailable. Sonicast cannot delay an application's video itself.
+    /// </summary>
+    public double? AudioVideoOffsetMilliseconds { get; init; }
+
+    /// <summary>Evidence behind <see cref="AudioVideoOffsetMilliseconds"/>.</summary>
+    public LatencyEvidence? AudioVideoOffsetEvidence { get; init; }
 }

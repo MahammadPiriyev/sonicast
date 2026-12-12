@@ -1,4 +1,5 @@
 using Sonicast.Core.Audio;
+using Sonicast.Core.Diagnostics;
 using Sonicast.Core.Synchronization;
 
 namespace Sonicast.Core.Rendering;
@@ -58,4 +59,16 @@ public sealed record EndpointSnapshot
     public bool RealtimeSchedulingEnabled { get; init; }
     /// <summary>Estimated device clock drift versus the monotonic host clock (ppm), or null until enough data.</summary>
     public double? EstimatedDriftPpm { get; init; }
+
+    /// <summary>
+    /// End-to-end latency stages for this endpoint, each labelled with its evidence. Empty when not computed.
+    /// Software stages are not acoustic measurements.
+    /// </summary>
+    public IReadOnlyList<LatencyComponent> Latency { get; init; } = [];
+
+    /// <summary>
+    /// Sum of the known stages of <see cref="Latency"/> in milliseconds (capture to presentation), or null when
+    /// no stage is known. Unobservable stages are excluded, so this is a lower bound unless calibrated.
+    /// </summary>
+    public double? PresentationLatencyMilliseconds { get; init; }
 }
