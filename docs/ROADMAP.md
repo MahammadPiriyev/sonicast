@@ -5,8 +5,8 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 
 | Phase | Name | Status |
 |---|---|---|
-| 00 | Initialization | Complete — awaiting approval for 01 |
-| 01 | Research and Feasibility | Not started |
+| 00 | Initialization | Complete (commit 07ad667) |
+| 01 | Research and Feasibility | Complete — CONDITIONAL GO; awaiting approval for 02 |
 | 02 | Proof of Concept | Not started |
 | 03 | Core Audio Engine | Not started |
 | 04 | Synchronization Engine | Not started |
@@ -21,6 +21,8 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 - **Deliverables:** `docs/*`, `README.md`, `.gitignore`, `.editorconfig`.
 - **Acceptance:** repository structure and documentation in place; no application code.
 
+> Phase 01 report: [phases/PHASE-01.md](phases/PHASE-01.md) · feasibility: [research/FEASIBILITY-REPORT.md](research/FEASIBILITY-REPORT.md)
+
 ## Phase 01 — Research and Feasibility
 - **Objectives:** validate the stack; research WASAPI loopback capture, shared vs exclusive mode, multi-endpoint rendering, Bluetooth A2DP/HFP behaviour and latency, endpoint format negotiation, feedback prevention (never render into the captured endpoint), clock drift between endpoints, resampling options, process-loopback (`ActivateAudioInterfaceAsync` with `AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK`) vs endpoint loopback, existing open-source solutions, virtual-endpoint alternatives (only if user-mode is insufficient).
 - **Deliverables:** `docs/research/*.md` with verifiable sources; updated `ARCHITECTURE.md` and `DECISIONS.md`; Phase 02 PoC plan.
@@ -29,9 +31,9 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 
 ## Phase 02 — Proof of Concept
 - **Objectives:** minimal console app: capture system audio (loopback) and render to ≥2 selected output endpoints.
-- **Deliverables:** `src/Sonicast.Poc` console app; manual hardware test report.
-- **Acceptance:** audible simultaneous playback on at least two physical endpoints (one Bluetooth if available) verified manually; no feedback loop; clean shutdown with no leaked handles.
-- **Dependencies:** Phase 01 decisions.
+- **Deliverables:** `src/Sonicast.Core`, `src/Sonicast.Cli` (`sonicast list | inspect | start | diagnose`), `tests/Sonicast.Core.Tests`; PHASE-02.md with automated results and manual hardware results.
+- **Acceptance:** see [phases/PHASE-02-PLAN.md](phases/PHASE-02-PLAN.md) §10 — audible simultaneous playback on ≥ 2 independent endpoints confirmed by the user; no recursive capture; per-endpoint failure isolation; clean shutdown; no fixed endpoint-count limit. Not dependent on owning 5 Bluetooth headphones.
+- **Dependencies:** Phase 01 decisions; SDK prerequisite (D-008).
 
 ## Phase 03 — Core Audio Engine
 - **Objectives:** device discovery, capture, routing, playback, format conversion, independent per-device output pipelines.

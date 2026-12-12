@@ -11,14 +11,108 @@ Format: ID · date · status (`Accepted`, `Proposed`, `Superseded`) · context �
 
 ---
 
-## Open decisions (to resolve in Phase 01 or later)
-| ID | Question | Notes |
+# Phase 01 technical decisions
+
+Status vocabulary: **Accepted** (validated by documentation; low hardware risk), **Provisional** (depends on Phase 02+ hardware experiments), **Deferred**.
+Evidence: `docs/research/*.md` (cited by file name). Experiment IDs (E-…, Q…, V…, U…) are defined in those files.
+
+## D-007 · Accepted — Target framework `net10.0-windows`
+- **Context:** O-001. .NET 10 is LTS (released 2025-11-11, support to 2028-11-14); .NET 11 is STS; .NET 9 reached end of support 2026-11-10 (LIBRARY-EVALUATION).
+- **Options:** `net10.0-windows`; `net10.0-windows10.0.19041.0`; `net11.0-windows`.
+- **Selected:** `net10.0-windows` (no OS-version suffix). Process loopback is plain COM interop and is guarded at runtime with `OperatingSystem.IsWindowsVersionAtLeast(...)`.
+- **Justification:** LTS; the OS-versioned TFM would pull the Windows SDK projection package for no benefit.
+- **Trade-offs / risks:** none significant. **Validation:** E-LIB-1 (first build in Phase 02).
+
+## D-008 · Accepted (pending manual install) — Development SDK and `global.json`
+- **Context:** Installed SDKs are 9.0.200 (end of support) and 11.0.100. SDK 11 is documented to support targeting `net10.0` (an SDK supports TFMs up to its own runtime); 10.0.15 targeting packs are installed locally. No build has been run yet.
+- **Options:** (A) keep SDK 11 + `global.json` `{"sdk":{"version":"11.0.100","rollForward":"latestFeature"}}`; (B) install .NET 10 SDK (`winget install Microsoft.DotNet.SDK.10`, manual) + `global.json` `{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}`.
+- **Selected:** (B) is preferred (SDK = TFM = LTS, mirrors CI). (A) is the acceptable interim if the user does not install SDK 10.
+- **Risks:** committing (B) before SDK 10 is installed breaks every `dotnet` command. **Validation:** `dotnet --list-sdks`, then E-LIB-1. `global.json` is created in Phase 02, not now.
+
+## D-009 · Provisional — Capture mechanism
+- **Context:** O-002 (AUDIO-CAPTURE).
+- **Options:** process loopback INCLUDE/EXCLUDE; endpoint loopback; Stereo Mix; virtual audio driver; own driver.
+- **Selected:** **Primary:** process loopback with `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE` on Sonicast's own PID. **Fallback 1:** WASAPI endpoint loopback of one user-chosen source endpoint that is never a render target. **Fallback 2 (optional, user-installed only):** a third-party virtual cable as the source endpoint. Rejected: Stereo Mix (driver-dependent, often absent), own kernel driver (unjustified).
+- **Justification:** EXCLUDE(self) makes recursive capture impossible by construction and needs no driver.
+- **Risks:** the scope of EXCLUDE capture (all endpoints vs default endpoint only) is not explicitly documented (≈75 % confidence it is all endpoints); exclusive-mode and protected (DRM) streams are not capturable by any user-mode method; endpoint loopback delivers no packets during silence.
+- **Validation:** E-CAP-1 (scope), E-FB-1, E-FB-3, E-CAP-7 in Phase 02.
+
+## D-010 · Provisional — Feedback prevention and the "native endpoint"
+- **Context:** O-005 (FEEDBACK-PREVENTION). Even with EXCLUDE(self), applications keep playing natively on their own endpoint; rendering the captured mix there again doubles audio, and that native copy cannot be delayed.
+- **Selected:** routing rules enforced in code (R1–R10 in FEEDBACK-PREVENTION): never render into an endpoint being endpoint-loopback-captured (exact-ID hard block, R1); under process loopback, the **native** endpoint — PoC definition: the Windows default render endpoint for the Console/Multimedia role only — is excluded from targets unless the user explicitly opts in (`--allow-native`, accepting audible doubling); if a running target *becomes* the default (default-device change), its pipeline is **muted and reported** (state `Native`) until the user restarts with `--allow-native` or changes the default back; Sonicast never creates `Communications`-category streams; capture source and targets are validated on every start and on every default-device change.
+- **Trade-offs:** the default output device usually cannot be a synchronized Sonicast target. Recommended user setup: set the Windows default output to an endpoint nobody listens to (or that is one of the listened devices, accepting it as the uncontrollable "native" reference).
+- **Validation:** E-FB-1…E-FB-5, HW-FN-07, HW-FN-08.
+
+## D-011 · Accepted for Phase 02 — Audio library: NAudio (hybrid)
+- **Context:** O-003 (LIBRARY-EVALUATION).
+- **Options:** NAudio; direct COM interop (hand-written / CsWin32); CSCore (unmaintained); WinRT AudioGraph (no per-process loopback, less control).
+- **Selected:** `NAudio.Core` + `NAudio.Wasapi` **3.3.0** (MIT, published 2026-10-19), pinned exactly, used only behind Sonicast interfaces (`IEndpointCatalog`, `ICaptureSource`, `IRenderSink`); direct COM interop for gaps (e.g. `IAudioClockAdjustment`, extra property keys). Do not reference the `NAudio` meta-package.
+- **Risks:** rapid 3.x release cadence (API churn); package ships a `net9.0` asset (consumable from `net10.0`). **Validation:** Phase 02 exit review; replace pieces that fail experiments.
+
+## D-012 · Accepted — Endpoint abstraction
+- **Context:** ENDPOINT-ABSTRACTION. Physical devices do not map 1:1 to endpoints (splitters → 1 endpoint; a headset → A2DP+HFP endpoints sharing a ContainerId; the same headset may appear under different endpoint IDs through different driver paths, e.g. Intel SST offload).
+- **Selected:** the routable unit is a **render endpoint ID** (MMDevice ID). Model fields are split into OS-provided (ID, friendly name, state, form factor, mix format, ContainerId, `PKEY_AudioEndpoint_StableId` when present), inferred (transport, category — optional, may be `Unknown`), and runtime (latency estimates/measurements, buffer, session, sync, error). Unknown endpoints remain routable. ContainerId groups endpoints of one physical device, except the machine-wide built-in container. An "endpoint + channel set" target is a future extension (D-019).
+- **Risks:** endpoint IDs change on driver update/reinstall. **Validation:** E-EP-* experiments (reconnect, port change, driver update).
+
+## D-013 · Accepted — No fixed endpoint count
+- **Selected:** all collections of targets are dynamic; capacity is discovered at runtime (open succeeded, glitch counters) and reported per endpoint. No constant caps anywhere in code or UI. Practical limits (Bluetooth airtime, USB bandwidth, CPU) are reported, not pre-imposed.
+
+## D-014 · Accepted (design), Provisional (parameters) — Fan-out and buffer architecture
+- **Context:** MULTI-DEVICE-RENDERING, PERFORMANCE-AND-SCALABILITY.
+- **Options:** per-endpoint copied queues; ref-counted blocks; single broadcast ring with per-reader cursors; lock-free vs locked.
+- **Selected:** one preallocated **single-writer broadcast ring** of canonical float32 frames with timestamps; each endpoint pipeline owns a read cursor; slow readers are overrun (**drop-oldest per endpoint**, counted), the writer never blocks. Zero allocations on audio threads.
+- **Trade-offs:** ring size bounds the maximum delay compensation (size it from the largest expected delay, e.g. seconds, not milliseconds). **Validation:** unit tests with fake readers; SIM-01/02.
+
+## D-015 · Provisional — Independent render pipelines
+- **Selected:** one event-driven shared-mode WASAPI render client per endpoint on its own thread (MMCSS task "Audio" by default, "Pro Audio" optional), each with its own health state machine and watchdog; one endpoint's failure never stops capture or other endpoints (DEVICE-LIFECYCLE recovery state machine).
+- **Risks:** event signalling on Bluetooth/SST endpoints (E-MD-6); thread count grows with N. MMCSS has a reported default cap of 32 registered threads (secondary source, PERFORMANCE-AND-SCALABILITY) — **MMCSS registration failure is non-fatal**: the pipeline runs at normal priority and the condition is reported. Fake-sink tests (N up to 64) do not register MMCSS. **Validation:** E-MD-1, E-MD-3, E-MD-6, SIM-01.
+
+## D-016 · Provisional — Format conversion and drift-correction actuator (resolves O-004)
+- **Context:** Workstream B proposed Windows conversion (`AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | SRC_DEFAULT_QUALITY`) plus `IAudioClockAdjustment`/RATEADJUST for drift; Workstream C proposed an own variable-ratio resampler. Both are undocumented/untested for this use.
+- **Selected:** **Phase 02:** canonical stream = float32 stereo at a **requested 48 kHz** (process-loopback clients have no usable `GetMixFormat`; NAudio defaults to 44.1 kHz, which would cause double resampling on 48 kHz endpoints); the accepted format is recorded (E-CAP-3), endpoint-loopback fallback uses the endpoint mix format; Sonicast does channel mapping (stereo → endpoint layout) and gain; Windows does rate/format conversion via `AUTOCONVERTPCM | SRC_DEFAULT_QUALITY`; no drift correction, but drift is **measured** and logged. **Phase 04:** choose the drift actuator by experiment — RATEADJUST (E-MD-2, Q3) vs own resampler (PI/DLL-controlled, Adriaensen pattern). Own resampler is the fallback if RATEADJUST range/quality is inadequate or incompatible with AUTOCONVERTPCM.
+- **Justification:** keeps the PoC minimal and makes the Phase 04 choice evidence-based.
+
+## D-017 · Provisional — Synchronization strategy
+- **Context:** SYNCHRONIZATION. Software timestamps (`IAudioClock::GetPosition` + QPC) are not acoustic time; Bluetooth codec/air/headset delay is invisible to Windows APIs (no documented delay-report exposure).
+- **Selected:** MVP (Phase 04): shared QPC timeline; **delay faster endpoints to the slowest** via ring-cursor lag; per-endpoint manual offset with a click test signal; latency policy (sync all / lowest latency / leave slow endpoint unaligned); drift correction per D-016. Later: automatic microphone calibration (sweep/MLS + cross-correlation), re-sync after reconnects. Every number labelled measured vs estimated.
+- **Trade-offs:** total latency = slowest endpoint (often Bluetooth). The native endpoint (D-010) cannot be delayed.
+- **Validation:** Q1–Q6, HW-MIX-01…05 with acoustic measurement.
+
+## D-018 · Provisional — Bluetooth support boundaries
+- **Context:** BLUETOOTH-SCALABILITY. One Bluetooth radio per Windows stack (documented); Classic piconet ≤ 7 active links (secondary sources); multi-sink A2DP on Windows 11 neither documented nor denied; airtime marginal at 4–5 SBC-HQ streams (inference); HFP switch triggered by mic or Communications streams (documented).
+- **Selected:** Sonicast treats every Bluetooth endpoint Windows exposes as an ordinary endpoint. Public claims: none until verified. Targets: **2 Classic headphones = baseline validation target**, 3 = stretch, 4–5 = extended experiment; recommend USB Bluetooth transmitter dongles (each a USB audio endpoint) for larger groups. Never trigger HFP. Multiple internal/USB Bluetooth radios are not a supported scaling path.
+- **Validation:** E1, E2, E3 (SST offload), E5, E6, HW-BT-*.
+
+## D-019 · Accepted — Multi-AUX support boundaries
+- **Selected:** passive splitters / distribution amplifiers are **one endpoint** and are presented as such (no fake per-headphone control). Independent analog outputs require separately exposed endpoints (USB sound cards/DACs, interfaces, driver-exposed jacks). Channel-pair routing inside one multichannel endpoint ("endpoint + channel set") is **deferred** beyond the MVP.
+
+## D-020 · Accepted — USB expansion as the recommended scaling path
+- **Selected:** USB Audio Class devices (inbox UAC1/UAC2 drivers), including USB Bluetooth transmitters, are the documented-driver path to more independent outputs. Limits (isochronous bandwidth, hub power, controller limits) are hardware-dependent and reported at runtime.
+
+## D-021 · Accepted — No own virtual audio device
+- **Selected:** Sonicast ships no driver and creates no virtual endpoint. A user-installed third-party virtual cable may be selected as a capture source (fallback 2, D-009). Revisit only if E-CAP experiments show user-mode capture is insufficient.
+
+## D-022 · Deferred — LE Audio and Auracast
+- **Context:** Windows 11 LE Audio needs OEM drivers; Microsoft "Shared audio" broadcasts to two LE Audio accessories on select PCs and disables other Bluetooth endpoints while active; no general app-level Auracast source API is documented.
+- **Selected:** no special integration. LE Audio and Shared-audio endpoints are handled as ordinary endpoints. Revisit when a public API exists.
+
+## D-023 · Provisional — Desktop UI technology
+- **Selected:** WPF + MVVM (CommunityToolkit.Mvvm) for Phase 05; WinUI 3 rejected for now (packaging/runtime overhead), WinForms rejected (UX). Re-validate at Phase 05 start.
+
+## D-024 · Accepted — Test framework
+- **Selected:** xUnit v3 (`xunit.v3`, Apache-2.0; 4.0.4 verified 2026-12-04 on nuget.org — re-verify at Phase 02 start).
+
+## D-025 · Open — Licensing
+- **Context:** dependencies so far: NAudio (MIT), xUnit v3 (Apache-2.0), CommunityToolkit.Mvvm (MIT — to re-verify). No copyleft dependencies.
+- **Selected:** decide the project license in Phase 09 (candidates MIT or Apache-2.0). Rule: no GPL/LGPL or non-OSI dependencies without a new decision.
+
+---
+
+## Open questions carried into Phase 02 (experiment-gated)
+| ID | Question | Resolved by |
 |---|---|---|
-| O-001 | Target framework: .NET 10 (LTS) vs other | Installed SDKs: 9.0.200 and 11.0.100 — **no .NET 10 SDK**. SDK 11 can likely build `net10.0`; verify and decide whether to install the .NET 10 SDK or pin via `global.json`. |
-| O-002 | Capture method: endpoint loopback vs process loopback | Process loopback (Windows 10 2004+) may allow excluding Sonicast itself and per-app capture. |
-| O-003 | NAudio vs direct WASAPI interop (or hybrid) | Evaluate NAudio maintenance status, .NET 10 compatibility, real-time suitability. |
-| O-004 | Resampler choice | NAudio WDL resampler vs custom polyphase vs Media Foundation resampler. |
-| O-005 | Feedback-prevention strategy when the default device is also an output target | Possibly capture a non-target "source" endpoint or use process loopback. |
-| O-006 | Bluetooth latency handling and HFP fallback | Research A2DP latency ranges and profile switching behaviour. |
-| O-007 | UI framework: WPF vs WinUI 3 | WPF proposed for lightness and maturity. |
-| O-008 | License | Decide by Phase 09 (MIT / Apache-2.0 / GPL-3.0); check dependency licenses. |
+| X-1 | Process-loopback EXCLUDE scope: all endpoints or default only? | E-CAP-1 |
+| X-2 | Can Windows 11 stream A2DP to ≥ 2 Classic sinks concurrently on this machine (Intel SST offload)? | E1, E3, HW-BT-02 |
+| X-3 | Does SDK 11 build `net10.0-windows` cleanly (if SDK 10 not installed)? | E-LIB-1 |
+| X-4 | Is loopback capture pre- or post-endpoint volume/mute? | E-CAP-5 (SYNCHRONIZATION Q6) |
+| X-5 | Does RATEADJUST work with AUTOCONVERTPCM, and over what range? | E-MD-2, Q3 (Phase 04) |

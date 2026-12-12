@@ -12,13 +12,16 @@ no telemetry, no kernel drivers (user-mode first).
 
 ## Status
 
-**Phase 00 — Initialization (complete, awaiting approval for Phase 01).**
-No application code exists yet. See [docs/PROGRESS.md](docs/PROGRESS.md) and
+**Phase 01 — Research and Feasibility: complete (CONDITIONAL GO), awaiting approval for Phase 02.**
+No application code exists yet. Summary: [docs/research/FEASIBILITY-REPORT.md](docs/research/FEASIBILITY-REPORT.md). See [docs/PROGRESS.md](docs/PROGRESS.md) and
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Proposed stack (to be validated in Phase 01)
+## Stack (Phase 01 decisions)
 
-C# / .NET 10 · Windows Core Audio (WASAPI) · NAudio · WPF + MVVM · xUnit · GitHub Actions
+C# / .NET 10 LTS (`net10.0-windows`) · WASAPI (process loopback + shared-mode rendering) · NAudio.Core/NAudio.Wasapi · WPF + MVVM · xUnit v3 · GitHub Actions — user-mode, no drivers.
+
+## What "multiple devices" means
+Sonicast targets any number of **independently accessible Windows audio render endpoints** (Bluetooth, USB, analog jacks exposed as separate endpoints, HDMI/DisplayPort, built-in speakers). Headphones on a passive splitter share one endpoint. Multiple simultaneous Bluetooth headphones depend on Windows, the Bluetooth radio and drivers, and are **not yet verified** — see the [compatibility matrix](docs/research/MULTI-DEVICE-COMPATIBILITY.md).
 
 ## Repository layout
 

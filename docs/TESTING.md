@@ -1,20 +1,24 @@
 # Sonicast Testing Strategy
 
 ## Principles
-1. **Never claim a test passed without executing it.** Record the exact command and result.
-2. **Separate automated from hardware verification.** Every report has two sections:
-   - *Automated verification* — builds, unit/integration tests, analyzers (run locally or in CI).
-   - *Hardware verification* — performed manually on physical devices; results are marked `PENDING` until confirmed.
-3. **Measured vs estimated.** Latency/drift numbers are labelled `measured` (with method and tooling) or `estimated` (with rationale).
+1. **Never claim a test passed without executing it.** Record the exact command and the result.
+2. **Separate automated verification from hardware verification.** Every report has two sections:
+   - *Automated verification:* builds, unit and integration tests, analyzers. Run locally or in CI.
+   - *Hardware verification:* performed manually on physical devices. Results stay `PENDING` until confirmed.
+3. **Label measured vs estimated values.**
+   - `Measured`: acoustic measurement, with method, tool and sample count.
+   - `Estimated (OS-reported)`: derived from APIs, for example `GetStreamLatency` or `GetPosition`.
+   - `User-calibrated`: an offset the user set manually.
+4. **Simulated results are not physical results.** Fake or null render sinks never prove Bluetooth, USB or driver capacity.
 
 ## Test levels
 | Level | Scope | Tooling | Runs where |
 |---|---|---|---|
-| Unit | Ring buffers, resampler math, delay lines, routing rules, view models | xUnit | Local + CI |
-| Integration | Core engine against fake/in-memory audio endpoints | xUnit | Local + CI |
-| Device | Real WASAPI enumeration/capture/render on the dev machine | xUnit (trait `Category=Hardware`), excluded from CI | Local only |
-| Manual hardware | Audible sync, BT reconnect, hot-plug, sleep/resume | Checklist in `docs/phases/` | Manual |
-| Soak | Long-running stability, CPU/memory | dotnet-counters, PerfView, custom stats | Local |
+| Unit | Broadcast ring, channel mapping, routing/feedback rules (R1–R5, R8), endpoint model | xUnit v3 | Local + CI |
+| Integration | Engine with fake capture and fake sinks, N = 1…64 (no MMCSS registration) | xUnit v3 | Local + CI |
+| Device | Real WASAPI enumeration, capture and render on the dev machine | xUnit `[Trait("Category","Hardware")]`, excluded from CI | Local only |
+| Manual hardware | Audibility, sync, BT/USB/AUX behaviour, hot-plug, sleep/resume | Matrix below | Manual |
+| Soak / scalability | Long runs; CPU and memory per endpoint count | `dotnet-counters`, ETW/WPA, PoC `--stats` | Local |
 
 ## Standard verification commands (valid once projects exist, Phase 02+)
 ```powershell
@@ -24,15 +28,171 @@ dotnet test Sonicast.slnx -c Release --filter "Category!=Hardware"
 dotnet test Sonicast.slnx -c Release --filter "Category=Hardware"   # local, real devices
 ```
 
-## Hardware test matrix (to be filled per phase)
-| Scenario | Devices | Expected | Result | Verified by |
-|---|---|---|---|---|
-| Two wired outputs simultaneously | — | Both audible, no glitches | — | — |
-| Wired + Bluetooth A2DP | — | Both audible, offset measured | — | — |
-| Unplug one output during playback | — | Others continue uninterrupted | — | — |
-| BT disconnect/reconnect | — | Output resumes automatically | — | — |
-| Default device change | — | No feedback, capture continues | — | — |
-| Sleep / resume | — | Pipelines recover | — | — |
+## Automated scalability (simulated)
+| ID | Scenario | Expected | Status |
+|---|---|---|---|
+| SIM-01 | 1, 2, 3, 5, 8, 10 fake sinks | CPU and memory per endpoint recorded; scaling is roughly linear | Not run (Phase 02) |
+| SIM-02 | 16, 32, 64 fake sinks | Software knee point found and reported | Not run (Phase 02/07) |
 
-## Resource & quality metrics (Phase 07)
-CPU %, working set, handle count, GC count, buffer underruns/overruns per output, inter-device offset (ms), drift (ppm).
+---
+
+# Hardware test matrix
+
+**Status of every row: `PENDING`.** No physical tests have been performed; Phase 01 was research only.
+
+- CLI follows the preliminary Phase 02 design in [phases/PHASE-02-PLAN.md](phases/PHASE-02-PLAN.md).
+- **Phase** column: `PoC` = required or possible in Phase 02; `03+`, `04`, `06`, `07` = later phases; `Info` = documentation only, with no pass/fail.
+
+## Safety and data rules (apply to every row)
+- Hardware tests are executed manually.
+- Any step that changes drivers, the registry, Windows services or Windows audio/Bluetooth settings is **manual and opt-in**. Record what you changed and revert it afterwards.
+- Never record the following in committed files: Bluetooth MAC addresses, serial numbers, endpoint IDs, container GUIDs, the machine name or personal device names. Redact logs and screenshots before committing.
+- Volume:
+  - start at **10–20 %** on every device and raise it gradually;
+  - wear **no in-ear devices** during HW-FN-08 or any feedback experiment;
+  - never leave devices unattended at volume during soak tests.
+
+| ID | Scenario | Prerequisites / hardware | Steps | Expected | Metrics | Pass / fail | Phase | Status |
+|---|---|---|---|---|---|---|---|---|
+| HW-SAFE-00 | Safety gate before any session | System volume control | Set system and device volume to ≤ 20 %; confirm output on a speaker or on headphones held away from the ears | All tests start at low volume | Start volume per device | Each log records the start volume; abort on any sudden loud sound | PoC | PENDING |
+
+### Common procedure (referenced as **P**)
+1. Run HW-SAFE-00.
+2. Connect or pair the listed hardware and confirm that each device appears in Windows Sound settings.
+3. **Native endpoint (D-010):** set the Windows default output to an endpoint that is **not** a target. Otherwise pass `--allow-native` and note the expected doubling.
+4. `sonicast list` → note the indices locally; do not commit IDs.
+5. `sonicast start --targets <i1>,<i2>,… --stats 5`. Do not run `diagnose` while `start` is active.
+6. Play the reference signal:
+   - (a) a music clip;
+   - (b) a 1 kHz sine, used to check pitch with a phone tuner app;
+   - (c) a 1 Hz click track, used for sync.
+7. Listen on every target for 5 min. Stop with `Ctrl+C`; the process must exit within 5 s.
+
+### Metrics (referenced as **M**)
+- Per endpoint: state, mix format, frames written, underruns, overruns (drop-oldest), padding (ms), OS-reported stream latency (*estimated*), drift (ppm, *estimated*, after ≥ 60 s).
+- Per process: CPU %, working set, thread count, handle count.
+
+### Generic pass criteria (referenced as **G**; provisional thresholds, revise after the Phase 02 baseline)
+- Audible on every target for 5 min, with no audible dropout.
+- **≤ 1 underrun per endpoint per 5 min.**
+- No feedback or echo build-up.
+- Clean exit within 5 s.
+- Handle count within ±5 % of the pre-start baseline after stopping.
+
+## Proof of concept acceptance and capture
+| ID | Scenario | Prerequisites / hardware | Steps | Expected | Metrics | Pass / fail | Phase | Status |
+|---|---|---|---|---|---|---|---|---|
+| HW-POC-01 | Fan-out with internal test source | Any 2 render endpoints | `start --source tone --targets i1,i2` | Tone or click heard on both | M | G on both endpoints | PoC (acceptance) | PENDING |
+| HW-POC-02 | System capture to ≥ 2 Sonicast targets | Setup (a) 3 endpoints with default = non-target, or (c) `--allow-native` | P with `--source process` | Music heard on both targets (plus native doubling in (c)) | M | G; in setup (a) the non-target default endpoint has no echo | PoC (acceptance) | PENDING |
+| HW-CAP-01 | E-CAP-1: EXCLUDE scope on a non-default endpoint | 2 endpoints X, Y; tone-generator app | Default = Y; play a tone from the app to X; run the `diagnose` capture-scope probe with EXCLUDE(self); repeat with INCLUDE(tone-app PID) | Tone present in EXCLUDE capture → scope covers all endpoints | RMS per mode | Tone RMS > −60 dBFS confirms all-endpoint scope. Otherwise record the X-1 finding and switch to the endpoint-loopback fallback | PoC | PENDING |
+| HW-CAP-02 | E-CAP-7 / E-FB-1: own-render exclusion | Endpoint A + default endpoint | Sonicast renders a tone to A, captures with EXCLUDE(self); repeat on the default endpoint | Sonicast's tone absent from the capture | RMS | RMS ≤ −80 dBFS | PoC | PENDING |
+| HW-CAP-03 | E-CAP-5: capture vs endpoint volume/mute (X-4) | Any endpoint | Tone playing; endpoint volume 100 % → 10 % → mute | Record behaviour | RMS per step | Info: record whether RMS changes (> 1 dB) | PoC | PENDING |
+| HW-CAP-04 | E-CAP-2: silence handling | Idle system | Capture 60 s of silence, then play | No stall; outputs resume immediately; no noise emitted | Packet interval, gaps | No pipeline stuck; no gap > 100 ms after audio resumes | PoC | PENDING |
+| HW-CAP-05 | E-CAP-6: protected (DRM) content | Browser playing DRM-protected video | `start` while the video plays | Record: silence or audio | RMS | Info | PoC | PENDING |
+| HW-CAP-06 | Exclusive-mode app on a target | App that uses WASAPI exclusive mode | Start the exclusive app on a target endpoint during `start` | That pipeline is `Faulted` with a reason; others continue; no crash | HRESULT, state | Clean error, no hang, others uninterrupted | PoC | PENDING |
+| HW-CAP-07 | E-CAP-4: late child process of Sonicast | PoC test hook | Spawn a child process that plays a tone | Child audio excluded | RMS | RMS ≤ −80 dBFS | 03+ | PENDING |
+
+## Bluetooth
+| ID | Scenario | Prerequisites / hardware | Steps | Expected | Metrics | Pass / fail | Phase | Status |
+|---|---|---|---|---|---|---|---|---|
+| HW-BT-01 | 1 BT endpoint | 1 A2DP headphone | P | Audio on the headphone | M | G | PoC | PENDING |
+| HW-BT-02 | 2 BT endpoints (E1) | 2 A2DP headphones, one radio | P | Both play. If Windows refuses the 2nd stream, record a capacity finding (not a Sonicast defect) | M, BT stutter notes | G, or capacity finding documented with the error | PoC | PENDING |
+| HW-BT-03 | 3 BT endpoints (E2) | 3 A2DP headphones | P | As BT-02 | M | G or capacity finding | PoC | PENDING |
+| HW-BT-04 | 4 BT endpoints (E2) | 4 A2DP headphones | P | As BT-02 | M | G or capacity finding | PoC | PENDING |
+| HW-BT-05 | 5 BT endpoints, extended target (E2) | 5 A2DP headphones | P, adding one headphone at a time | Knee point N found | Underruns per endpoint per 10 min | Report max N where every endpoint has ≤ 1 underrun per 10 min | PoC | PENDING |
+| HW-BT-06 | BT headphones + BT speaker | ≥ 1 headphone, ≥ 1 BT speaker | P | All play | M | G | PoC | PENDING |
+| HW-BT-07 | Profile change, triggered by user | Headset with mic, + 1 other target | P; switch the headset to its hands-free endpoint in Sound settings (manual) | That pipeline changes state and is reported; other target continues | Lifecycle log | Other endpoints have no gap > 1 s | PoC | PENDING |
+| HW-BT-08 | BT disconnect | ≥ 2 targets including 1 BT | P; power off the headset mid-playback | BT pipeline `Faulted` (reason logged); others continue | M | No gap > 1 s on the others | PoC | PENDING |
+| HW-BT-09 | BT reconnect | As BT-08 | Power the headset back on | PoC: endpoint stays `Faulted` and is usable after restart. Phase 06: automatic re-acquisition and re-sync | M, re-sync time (06) | PoC: playback after restart. 06: resumes without a session restart | PoC / 06 | PENDING |
+| HW-BT-10 | Second BT radio | 2 BT adapters (internal + USB) | Inspect Device Manager; try to pair on each | Document whether Windows uses both (expected: one radio only) | Device state | Info | Info | PENDING |
+| HW-BT-11 | USB BT transmitter dongles (E6) | 2+ dongles that enumerate as USB Audio, each paired to a headphone | P | Each dongle is its own USB endpoint; all play | M | G | PoC | PENDING |
+| HW-BT-12 | E3: Intel SST offload path vs inbox path | Intel SST machine, 2 BT headphones | Run BT-02 on each driver path the user can select (manual opt-in; tester makes no driver edits) | Document whether the 2nd sink works on each path | Endpoint state, underruns | Info | PoC | PENDING |
+| HW-BT-13 | E7: LE Audio / Shared audio coexistence | LE Audio headset; Windows Shared audio (opt-in) | Pair the LE Audio headset; test alongside a Classic headset; note the Shared audio state | Document coexistence; Shared audio disables other BT endpoints (documented) | Endpoint list | Info; enable Shared audio only on opt-in | Info | PENDING |
+| HW-BT-14 | HFP triggered by another app (E5) | Headset with mic, + 1 other target | During `start`, open a voice app that uses the headset mic, then close it | Other endpoint continues; BT pipeline reports the change; Sonicast itself never opens a Communications stream | Lifecycle log, underruns on the other endpoint | No gap > 1 s on the other endpoints; clear status | PoC | PENDING |
+| HW-BT-15 | E8: BT acoustic latency | 1 BT + 1 wired | HW-SYNC-01 procedure | Measured BT − wired offset | Median ± spread | Report as `Measured` | PoC | PENDING |
+
+## Analog (AUX)
+| ID | Scenario | Prerequisites / hardware | Steps | Expected | Metrics | Pass / fail | Phase | Status |
+|---|---|---|---|---|---|---|---|---|
+| HW-AUX-01 | 1 AUX headphone | Wired headphone in the 3.5 mm jack | P | Plays | M | G | PoC | PENDING |
+| HW-AUX-02 | 2 headphones via passive splitter (A1) | Splitter + 2 headphones (ideally similar impedance) | `sonicast list`; P on that endpoint | **One** endpoint listed; both hear the same audio; a level drop is possible | Perceived level per headphone | Sonicast shows exactly 1 endpoint (pass); level notes are info | PoC | PENDING |
+| HW-AUX-03 | Independent jacks on one board (A4) | Desktop with front and rear jacks; Realtek multistream (manual opt-in driver setting, revert afterwards) | `list`, then P | Separate endpoints with independent volume, or document that they are not separate | M | G if separate; Info otherwise | PoC | PENDING |
+| HW-AUX-04 | AUX via separate USB sound cards (V2) | 2–3 USB sound cards + headphones | P | Each card is a separate endpoint | M | G | PoC | PENDING |
+| HW-AUX-05 | Built-in speaker + AUX jack (V3) | Laptop | Plug in a headphone; `list` | Document: separate endpoints, or speakers mute (driver-dependent) | — | Info | Info | PENDING |
+| HW-AUX-06 | Multichannel interface (A3) | Interface with ≥ 4 outputs | `inspect <i>` | One endpoint with N channels; channel-pair routing is a future feature | Channel count | Info | Info | PENDING |
+
+## USB
+| ID | Scenario | Prerequisites / hardware | Steps | Expected | Metrics | Pass / fail | Phase | Status |
+|---|---|---|---|---|---|---|---|---|
+| HW-USB-01 | 1 USB headphone | UAC headset | P | Plays | M | G | PoC | PENDING |
+| HW-USB-02 | 2 USB headphones (U1) | 2 UAC devices | P | Both play | M | G | PoC | PENDING |
+| HW-USB-03 | 3 USB headphones | 3 UAC devices | P | All play | M | G | PoC | PENDING |
+| HW-USB-04 | 5 USB audio devices | 5 UAC devices (hub allowed) | P, run ≥ 60 s | All play | M, drift ppm per device | G | PoC | PENDING |
+| HW-USB-05 | Multiple USB DACs, mixed sample rates | 2+ DACs at 44.1 / 48 / 96 kHz | P with the 1 kHz sine | All play at the correct pitch | M, formats | G and 1 kHz confirmed on the tuner | PoC | PENDING |
+| HW-USB-06 | USB hub (bus- and self-powered) (U6) | Same devices behind one hub | P on each hub type | All play, or enumeration/bandwidth failure documented | M, Device Manager errors | G, or documented limit | PoC | PENDING |
+| HW-USB-07 | USB unplug and replug | ≥ 2 targets including 1 USB | Unplug during playback, then plug back in | PoC: USB pipeline `Faulted`, others continue, usable after restart. 06: automatic re-acquisition | M | No gap > 1 s on the others | PoC / 06 | PENDING |
+
+## Mixed devices
+Expected result for every row: all targets audible. Record the measured offset with HW-SYNC-01 where indicated.
+
+| ID | Scenario | Prerequisites / hardware | Steps | Expected | Metrics | Pass / fail | Phase | Status |
+|---|---|---|---|---|---|---|---|---|
+| HW-MIX-01 | BT + AUX | 1 BT, 1 wired | P + click track; HW-SYNC-01 | Both play; offset audible before calibration | M, measured offset | G; offset recorded | PoC | PENDING |
+| HW-MIX-02 | BT + USB | 1 BT, 1 USB | As MIX-01 | Both play | M, offset | G | PoC | PENDING |
+| HW-MIX-03 | AUX + USB | 1 wired, 1 USB | As MIX-01 | Both play | M, offset | G | PoC | PENDING |
+| HW-MIX-04 | BT + built-in speaker | Laptop | As MIX-01 (default output = a third endpoint, or `--allow-native`) | Both play | M, offset | G | PoC | PENDING |
+| HW-MIX-05 | BT + HDMI | Monitor or TV with speakers | As MIX-01; note that HDMI sink latency is unknown to Windows | Both play | M, offset | G | PoC | PENDING |
+| HW-MIX-06 | 2 BT + 2 AUX | AUX via independent endpoints | P | All 4 play | M | G or BT capacity finding | PoC | PENDING |
+| HW-MIX-07 | 3 BT + 2 USB | — | P | All 5 play | M | G or BT capacity finding | PoC | PENDING |
+| HW-MIX-08 | 5 mixed endpoints | Any | P | All 5 play | M | G | PoC | PENDING |
+| HW-MIX-09 | 8 mixed endpoints | Any | P | All 8 play | M, CPU | G | PoC | PENDING |
+| HW-MIX-10 | 10 mixed endpoints | Any | P | All 10 play | M, CPU | G | PoC | PENDING |
+| HW-MIX-11 | 4 BT + 1 AUX | 4 A2DP headphones + 1 wired | P | All 5 play | M | G or BT capacity finding | PoC | PENDING |
+
+## Synchronization measurement
+| ID | Scenario | Prerequisites / hardware | Steps | Expected | Metrics | Pass / fail | Phase | Status |
+|---|---|---|---|---|---|---|---|---|
+| HW-SYNC-01 | Acoustic inter-device offset | 2 outputs, a mic or phone recorder, 1 Hz click track | Mic equidistant from both sources (or headphone cups against the mic); record ≥ 20 clicks; measure the time difference per click in an audio editor | Offset per pair | Median and spread (n ≥ 20), method | Reported as `Measured (acoustic, n, method)` | PoC | PENDING |
+| HW-SYNC-02 | Drift over time | 2 independent endpoints (e.g. BT + USB) | Run 30 min; repeat HW-SYNC-01 at start and end; log the drift estimate | Drift in ppm | Estimated drift; measured offset change | Report both; flag if they differ by > 2× | PoC | PENDING |
+| HW-SYNC-03 | Manual offset calibration | BT + wired | Set `--offset` to the measured offset; repeat HW-SYNC-01 | Residual offset smaller than before | Residual (measured) | Residual < uncalibrated offset (target < 10 ms; not required) | PoC | PENDING |
+
+## Functional and reliability
+| ID | Scenario | Prerequisites / hardware | Steps | Expected | Metrics | Pass / fail | Phase | Status |
+|---|---|---|---|---|---|---|---|---|
+| HW-FN-01 | Different sample rates | Targets at 44.1 / 48 / 96 kHz | P with the 1 kHz sine | Correct pitch on all | Formats | 1 kHz confirmed by the tuner on each; G | PoC | PENDING |
+| HW-FN-02 | Different sample formats | 16-bit, 24-bit and float endpoints | P | All play | Formats | G | PoC | PENDING |
+| HW-FN-03 | Different channel layouts | Stereo + mono + 5.1/7.1 endpoint | P with a left/right test clip | Stereo on front L/R; mono gets a downmix | Channels | Correct channel placement by ear; G | PoC | PENDING |
+| HW-FN-04 | Repeated start/stop | 2 targets | Script 50 × (`start --duration 5`) | No failures, no leaks | Handles and memory before/after | All 50 succeed; handles within ±5 %; working set within ±10 % | PoC | PENDING |
+| HW-FN-05 | Add endpoint during playback | 3 endpoints | PoC: stop, restart with 3 targets. 03+: add live | PoC: restart required. 03+: others uninterrupted | M | 03+: no gap > 1 s on the others | 03+ | PENDING |
+| HW-FN-06 | Remove endpoint during playback (physical) | 3 targets including 1 USB or BT | Unplug or power off one target while running | That pipeline `Faulted`; others continue | M | No gap > 1 s on the others | PoC | PENDING |
+| HW-FN-07 | Default device changes to a running target | ≥ 2 targets + 1 non-target default | During `start`, make target T the Windows default | T muted and reported `Native` (D-010); others continue; no echo | M, state log | Matches the expected result; no echo build-up | PoC | PENDING |
+| HW-FN-08 | Recursion rejection (feedback) | HW-SAFE-00, no in-ear devices, low volume | `start --source endpoint:<e> --targets <e>,<f>` | Rejected with exit code 2 (rule R1); nothing rendered | Exit code, message | Exit code 2 and a clear reason | PoC | PENDING |
+| HW-FN-09 | Per-endpoint volume | 2 targets | Restart with `--volume i1=0.3` (PoC); live slider (05) | Only that endpoint is quieter | Perceived level | Independent per endpoint | PoC / 05 | PENDING |
+| HW-FN-10 | Buffer underrun under CPU load | 2 targets; CPU stress tool (e.g. a PowerShell busy loop on every core) | P; 100 % CPU on all cores for 2 min | Underruns counted and reported; recovery after the load stops | Underruns | Counter increments under load; ≤ 1 underrun per 5 min after the load stops | PoC | PENDING |
+| HW-FN-11 | Overrun on one endpoint | 2 targets; PoC test hook that stalls one sink, or power off a BT target | Stall one pipeline for 5 s | Drop-oldest on that endpoint only | Overruns per endpoint | Other endpoint has no underrun increase | PoC | PENDING |
+| HW-FN-12 | Extended playback (soak) | 2+ targets; attended at low volume | Run 8 h | Stable | Working set, handles, underruns, drift over time | After warm-up: working-set growth < 5 %; handles flat ±5 %; ≤ 1 underrun per hour per endpoint | 07 | PENDING |
+| HW-FN-13 | Sleep and resume | 2 targets | Sleep during playback, then resume | No hang or crash; each pipeline is `Running` or `Faulted` with a logged reason within 10 s of resume | Lifecycle log | As expected | PoC | PENDING |
+| HW-FN-14 | Partial endpoint failure | 3 targets | Unplug one target, or disable it in Device Manager (manual opt-in; re-enable afterwards) | That pipeline `Faulted`; others continue | M | No gap > 1 s on the others | PoC | PENDING |
+| HW-FN-15 | Long silence | 2 targets | Pause all sources for 60 s, then resume | Capture resumes; no stuck pipeline; no noise during silence | M | Audio within 1 s of resume | PoC | PENDING |
+| HW-FN-16 | Windows Audio service restart | Admin rights; **manual opt-in**; no other audio-critical app running | Restart the Audiosrv service during playback | Detected; pipelines `Faulted` with a reason (PoC) or recovered (06); no crash | Lifecycle log | No crash or hang | PoC / 06 | PENDING |
+
+## Identity, lifecycle and performance
+| ID | Scenario | Prerequisites / hardware | Steps | Expected | Metrics | Pass / fail | Phase | Status |
+|---|---|---|---|---|---|---|---|---|
+| HW-ID-01 | Endpoint ID stability (E-EP-*, U3) | 1 BT, 1 USB, built-in; 2 identical USB devices if available | Record IDs locally (never committed) across reconnect, USB port change, reboot, driver update and rename | Which IDs persist | Match / mismatch per event | Report match/mismatch only; no raw IDs | PoC | PENDING |
+| HW-LC-01 | Event order and blocking time (E-LC-1/5) | 1 USB target + 1 other | Unplug the USB target mid-stream; log event times and Stop/Reset durations | Order and timing recorded | Event timestamps | No call blocks > 2 s; others unaffected | PoC | PENDING |
+| HW-PERF-01 | CPU per stream, including `audiodg.exe` (PERF P1/P2, E-MD-1) | N = 1, 2, 3, 5, 8, 10 real endpoints where available | Record CPU of Sonicast and `audiodg.exe` and thread counts at each N for 2 min | Roughly linear scaling | CPU %, threads, MMCSS registration failures | Report the slope; MMCSS failures reported, not fatal | PoC | PENDING |
+
+## Traceability (research experiment → test)
+| Research experiments | Tests |
+|---|---|
+| E-CAP-1/2/4/5/6/7 | HW-CAP-01/04/07/03/05/02 |
+| E-FB-1, E-FB-3 | HW-CAP-02, HW-CAP-07 |
+| E-FB-2, E-FB-5 (recursion decay, doubling audibility) | Not scheduled: listening experiments that need a limiter; Phase 04, opt-in only |
+| BT E1, E2, E3, E5, E6, E7, E8 | HW-BT-02, HW-BT-03…05, HW-BT-12, HW-BT-14, HW-BT-11, HW-BT-13, HW-BT-15 |
+| U1, U3, U4, U6 | HW-USB-02…04, HW-ID-01, HW-USB-05, HW-USB-06 |
+| V1, V2, V3 | HW-MIX-05, HW-AUX-04, HW-AUX-05 |
+| A1, A3, A4 | HW-AUX-02, HW-AUX-06, HW-AUX-03 |
+| E-EP-*, E-LC-1/5 | HW-ID-01, HW-LC-01 |
+| E-MD-1, PERF P1/P2 | HW-PERF-01, SIM-01/02 |
+| E-MD-2, E-MD-3, E-MD-6, E-MD-7, SYNC Q3 (RATEADJUST and MMCSS A/B) | Phase 04 engineering experiments, not PoC acceptance |
