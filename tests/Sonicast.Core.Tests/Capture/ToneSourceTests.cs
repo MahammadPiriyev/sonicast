@@ -235,4 +235,93 @@ public class ToneSourceTests
         Assert.IsType<InvalidOperationException>(tone.Fault);
         tone.Stop();
     }
+
+    private sealed class BlockRecorder(int channels) : IFrameWriter
+    {
+        private readonly List<int> _blocks = [];
+        public int Channels { get; } = channels;
+        public int[] Blocks { get { lock (_blocks) { return [.. _blocks]; } } }
+        public void Write(ReadOnlySpan<float> interleaved) { lock (_blocks) { _blocks.Add(interleaved.Length / Channels); } }
+    }
+
+    private sealed class CountingTimer : IProducerTimer
+    {
+        public int Waits;
+        public bool Disposed;
+        public void WaitUntil(long timestamp) { Interlocked.Increment(ref Waits); new SleepProducerTimer().WaitUntil(timestamp); }
+        public void Dispose() => Disposed = true;
+    }
+
+    [Fact]
+    public void Producer_WritesFixedTenMillisecondBlocksThroughItsTimer()
+    {
+        var timer = new CountingTimer();
+        var writer = new BlockRecorder(2);
+        var tone = new ToneSource(440, 0.01f, 48000, 2, null, null, () => timer);
+        tone.Start(writer);
+        Poll.UntilOrFail(() => writer.Blocks.Length >= 20, "blocks to be written");
+        tone.Stop();
+
+        Assert.All(writer.Blocks, frames => Assert.Equal(480, frames));
+        Assert.True(timer.Waits > 0);
+        Assert.True(timer.Disposed, "the source disposes the timer it created");
+    }
+
+    [Fact]
+    public void Beep_IsSilentBetweenBeepsAndHasSmoothEdges()
+    {
+        const int rate = 48000;
+        var tone = new ToneSource(1000, 0.1f, rate, 1, TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(40), null);
+        Assert.Equal(24000, tone.BeepPeriodFrames);
+        var buffer = new float[rate * 2];
+        tone.Generate(buffer, 0);
+
+        // Beeps start half a period in: frames 12 000–13 920, 36 000–37 920, ...
+        static bool InBeep(int n) => ((n + 12000) % 24000) < 1920;
+        for (int n = 0; n < buffer.Length; n++)
+        {
+            if (!InBeep(n))
+            {
+                Assert.Equal(0f, buffer[n]);
+            }
+        }
+
+        var beep = buffer.AsSpan(12000, 1920).ToArray();
+        Assert.True(beep.Max(Math.Abs) > 0.09f, "full amplitude inside the beep");
+        Assert.True(Math.Abs(beep[0]) < 1e-6f && Math.Abs(beep[^1]) < 0.001f, "raised-cosine edges, no step");
+        for (int n = 1; n < 96; n++)
+        {
+            Assert.True(Math.Abs(beep[n]) <= 0.1f * Math.Sin(Math.PI * n / 192) + 1e-4f, $"edge ramp at {n}");
+        }
+    }
+
+    [Fact]
+    public void Beep_KeepsTheSamplesOfTheContinuousTone()
+    {
+        var continuous = new ToneSource(1000, 0.1f, 48000, 1);
+        var beep = new ToneSource(1000, 0.1f, 48000, 1, TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(40), null);
+        var a = new float[48000];
+        var b = new float[48000];
+        continuous.Generate(a, 48000);
+        beep.Generate(b, 48000);
+        // Inside the flat part of a beep (24 000 + 96 ... 24 000 + 1 824) the waveform is the continuous tone.
+        for (int n = 24096; n < 25824; n++)
+        {
+            Assert.Equal(a[n], b[n]);
+        }
+    }
+
+    [Theory]
+    [InlineData(50, 10)]
+    [InlineData(20000, 10)]
+    [InlineData(1000, 2)]
+    [InlineData(1000, 600)]
+    [InlineData(200, 200)]
+    public void Beep_OutOfRange_IsRejected(int intervalMs, int lengthMs) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ToneSource(1000, 0.1f, 48000, 2,
+            TimeSpan.FromMilliseconds(intervalMs), TimeSpan.FromMilliseconds(lengthMs), null));
+
+    [Fact]
+    public void BeepLength_WithoutInterval_IsRejected() =>
+        Assert.Throws<ArgumentException>(() => new ToneSource(1000, 0.1f, 48000, 2, null, TimeSpan.FromMilliseconds(40), null));
 }

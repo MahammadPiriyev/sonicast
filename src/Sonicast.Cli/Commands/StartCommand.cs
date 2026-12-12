@@ -22,7 +22,11 @@ internal static class StartCommand
         var sourceText = args.Single("source") ?? throw new UsageException("--source is required (tone, process, app:<pid|name>, or endpoint:<e>).");
         var targetTokens = args.Values("targets");
         var duration = args.Number("duration", 0.1, 7 * 24 * 3600);
-        var frequency = args.Number("frequency", 20, 20000) ?? 440;
+        var beep = args.Has("beep");
+        var beepIntervalMs = args.Number("beep-interval-ms", 100, 10000);
+        var beepMs = args.Number("beep-ms", 5, 500);
+        // A beep is easier to time by ear at 1 kHz; an explicit --frequency still wins.
+        var frequency = args.Number("frequency", 20, 20000) ?? (beep ? 1000 : 440);
         var amplitude = args.Number("amplitude", 0.001, ToneSource.MaxAmplitude) ?? ToneSource.DefaultAmplitude;
         var latencyMs = args.Number("latency-ms", 20, 1000) ?? 60;
         var statsSeconds = args.Number("stats", 0, 3600) ?? 2;
@@ -82,9 +86,21 @@ internal static class StartCommand
             throw new UsageException("--allow-native only applies to --source process or --source app:<pid|name>.");
         }
 
-        if (kind != SourceKind.Tone && (args.Has("frequency") || args.Has("amplitude")))
+        if (kind != SourceKind.Tone && (args.Has("frequency") || args.Has("amplitude") || beep))
         {
-            throw new UsageException("--frequency/--amplitude only apply to --source tone.");
+            throw new UsageException("--frequency/--amplitude/--beep only apply to --source tone.");
+        }
+
+        if (!beep && (beepIntervalMs is not null || beepMs is not null))
+        {
+            throw new UsageException("--beep-interval-ms/--beep-ms require --beep.");
+        }
+
+        TimeSpan? beepInterval = beep ? TimeSpan.FromMilliseconds(beepIntervalMs ?? ToneSource.DefaultBeepInterval.TotalMilliseconds) : null;
+        TimeSpan? beepLength = beep ? TimeSpan.FromMilliseconds(beepMs ?? ToneSource.DefaultBeepLength.TotalMilliseconds) : null;
+        if (beepInterval is { } bi && beepLength is { } bl && bl >= bi)
+        {
+            throw new UsageException("--beep-ms must be shorter than --beep-interval-ms.");
         }
 
         // Targets (exact IDs; duplicates are detected by the validator after resolution).
@@ -181,7 +197,7 @@ internal static class StartCommand
 
         var renderSinks = new List<WasapiRenderSink>();
         using var engine = CreateEngine(backend, kind, allowNative, sourceEndpoint, appProcessId, decision, gains, latencyMs, frequency,
-            (float)amplitude, synchronization, endpointDelays, outputLatencies, measuredOutputLatencies, renderSinks);
+            (float)amplitude, beepInterval, beepLength, synchronization, endpointDelays, outputLatencies, measuredOutputLatencies, renderSinks);
         using var cancel = new CancellationTokenSource();
         ConsoleCancelEventHandler onCancel = (_, e) =>
         {
@@ -224,6 +240,8 @@ internal static class StartCommand
         double latencyMs,
         double frequency,
         float amplitude,
+        TimeSpan? beepInterval,
+        TimeSpan? beepLength,
         SyncCommandOptions synchronization,
         IReadOnlyDictionary<string, double> endpointDelays,
         IReadOnlyDictionary<string, double> outputLatencies,
@@ -245,7 +263,9 @@ internal static class StartCommand
 
             if (kind == SourceKind.Tone)
             {
-                source = new ToneSource(frequency, amplitude);
+                // Paced like a capture device (fixed 10 ms blocks) by a high-resolution timer, not by timer-tick bursts.
+                source = new ToneSource(frequency, amplitude, 48000, 2, beepInterval, beepLength,
+                    () => new HighResolutionProducerTimer());
             }
             else if (kind == SourceKind.ProcessLoopback)
             {

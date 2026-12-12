@@ -37,6 +37,10 @@ internal static class HelpText
           --duration <s>           Stop after <s> seconds (tone default: 10; capture default: until Ctrl+C).
           --frequency <hz>         Tone frequency (default 440).
           --amplitude <0..0.5>     Tone amplitude (default 0.1).
+          --beep                   Short periodic beeps instead of a continuous tone (default 1 kHz, 40 ms every
+                                   1000 ms) for judging offsets by ear or on a recording.
+          --beep-interval-ms <ms>  Beep period, 100..10000 (requires --beep).
+          --beep-ms <ms>           Beep length, 5..500, shorter than the period (requires --beep).
           --volume <e>=<0..1>      Per-endpoint software gain (repeatable). Never changes Windows volume.
           --latency-ms <ms>        Per-endpoint ring buffering target (default 60).
           --stats <s>              Print diagnostics every <s> seconds (default 2; 0 = only at the end).
