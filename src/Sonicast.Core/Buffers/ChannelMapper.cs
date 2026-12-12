@@ -46,15 +46,16 @@ public sealed class ChannelMapper
     /// <exception cref="ArgumentOutOfRangeException">A channel count or ceiling is invalid.</exception>
     public ChannelMapper(
         int sourceChannels, int destinationChannels, int destinationChannelMask, float samplePeakCeiling)
+        : this(ValidateCeiling(samplePeakCeiling), sourceChannels, destinationChannels, destinationChannelMask)
+    {
+    }
+
+    // Ceiling first so this cannot be confused with the validating public overload.
+    private ChannelMapper(
+        float samplePeakCeiling, int sourceChannels, int destinationChannels, int destinationChannelMask)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sourceChannels);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(destinationChannels);
-
-        if (!(samplePeakCeiling > 0f && samplePeakCeiling <= 1f))
-        {
-            throw new ArgumentOutOfRangeException(nameof(samplePeakCeiling));
-        }
-
         _samplePeakCeiling = samplePeakCeiling;
         SourceChannels = sourceChannels;
         DestinationChannels = destinationChannels;
@@ -89,6 +90,18 @@ public sealed class ChannelMapper
             }
         }
     }
+
+    /// <summary>
+    /// Creates a mapper whose output is only saturated at the finite float range, for use in front of a
+    /// look-ahead limiter that needs to see the real over-ceiling peak instead of a pre-clipped one.
+    /// </summary>
+    internal static ChannelMapper CreateForLimiter(int sourceChannels, int destinationChannels, int destinationChannelMask) =>
+        new(float.MaxValue, sourceChannels, destinationChannels, destinationChannelMask);
+
+    private static float ValidateCeiling(float samplePeakCeiling) =>
+        samplePeakCeiling > 0f && samplePeakCeiling <= 1f
+            ? samplePeakCeiling
+            : throw new ArgumentOutOfRangeException(nameof(samplePeakCeiling));
 
     /// <summary>Source channel count.</summary>
     public int SourceChannels { get; }
