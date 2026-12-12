@@ -9,7 +9,7 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 | 01 | Research and Feasibility | Complete — CONDITIONAL GO |
 | 02 | Windows Proof of Concept | Complete for the tested Bluetooth and AUX configuration ([PHASE-02.md](phases/PHASE-02.md)) |
 | 02B | Cross-platform architecture | Complete. Maintainer-confirmed Bluetooth/AUX, system capture, and duplicate-free mirroring. [Report](phases/PHASE-02B.md) |
-| 03 | Production Core Audio Engine | Planned |
+| 03 | Production Core Audio Engine | Implemented in cloud; Windows smoke and hosted CI pending ([report](phases/PHASE-03.md)) |
 | 04 | Synchronization and latency compensation | Planned |
 | 05 | Avalonia desktop UI | Planned |
 | 06 | Device lifecycle management | Planned |
@@ -48,7 +48,7 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 ## Phase 03 — Production Core Audio Engine
 - **Objectives:** device discovery, capture, routing, playback, format conversion, independent per-device output pipelines.
 - **Deliverables:** `src/Sonicast.Core` library + unit tests behind audio abstractions.
-- **Acceptance:** unit tests green; one failing endpoint does not stop the others; hardware smoke test passes.
+- **Acceptance:** portable tests green; one failing endpoint does not stop the others; Windows smoke test passes. Software and hardware results are tracked separately.
 
 ## Phase 04 — Synchronization and latency compensation
 - **Objectives:** latency measurement, per-device delay buffers, clock drift correction (adaptive resampling), synchronization.

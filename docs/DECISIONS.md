@@ -179,3 +179,11 @@ Status after Phase 02 is in [phases/PHASE-02.md](phases/PHASE-02.md#technical-ri
 | X-3 | Does SDK 11 build `net10.0-windows` cleanly (if SDK 10 not installed)? | **Closed (Phase 02):** SDK 10.0.405 installed and used (D-026) |
 | X-4 | Is loopback capture pre- or post-endpoint volume/mute? | E-CAP-5 (SYNCHRONIZATION Q6) |
 | X-5 | Does RATEADJUST work with AUTOCONVERTPCM, and over what range? | E-MD-2, Q3 (Phase 04) |
+
+## D-036 · 2026-12-12 · Accepted — Protect sample peaks without adding audio delay
+
+Silence non-finite input before gain/mixing, accumulate stereo downmix safely, and impose a −1 dBFS sample peak in the production pipeline. Preserve ordinary unity-gain samples below the ceiling. The ceiling can distort sustained overload; it does not meter intersample peaks. Preserve WASAPI conversion, do not add a generic SRC until a backend requires it, and leave adaptive resampling for Phase 04. [Phase 03 rationale](phases/PHASE-03.md#audio-contract-and-choices)
+
+## D-037 · 2026-12-12 · Accepted — Single-owner lifecycle and software timing observations
+
+A session starts once, cleans up partial startup, and contains endpoint and teardown faults separately. A watchdog tracks render progress, and native resources outliving a join deadline are not disposed underneath a live thread. Publish last capture position and host timestamp without tagging individual frames. Keep backend render clock observations separate from acoustic time, and take process metrics only on the control thread. [Phase 03 diagnostics](phases/PHASE-03.md#diagnostics-and-synchronization-preparation)

@@ -3,9 +3,10 @@
 _Last updated: 2026-12-12_
 
 ## Current phase
-**Phase 02B — Cross-platform architecture complete.** SDK 10.0.405 built Debug and Release with zero warnings and errors. All 250 tests passed on Windows, including seven non-audible device cases. The maintainer confirmed Bluetooth and AUX playback, system-audio capture, and duplicate-free mirroring on the refactored build. The [Phase 02B report](phases/PHASE-02B.md) records implementation, review and verification.
+**Phase 03 — Production Core implemented in the cloud; Windows runtime and physical smoke pending.** See the [phase report](phases/PHASE-03.md) for the audit, benchmark methodology, software results and acceptance status.
 
 ## Completed
+- **Phase 02B** — portable Core and separate WASAPI backend; historical 250-test Windows baseline with maintainer-confirmed Bluetooth/AUX playback, system capture and duplicate-free mirroring. [Report](phases/PHASE-02B.md)
 - **Phase 00** — initialization (`07ad667`).
 - **Phase 01** — research and feasibility, CONDITIONAL GO (`24bbec1`).
 - **Phase 02** — Windows console prototype `sonicast list | inspect | start | diagnose` (`1f349f8`, initial push):
@@ -42,4 +43,4 @@ _Last updated: 2026-12-12_
 
 ## Next phase
 
-Phase 03, Production Core Audio Engine, requires explicit approval. [Roadmap](ROADMAP.md)
+Verify Phase 03 Windows smoke and hosted CI before closing its release gate. Phase 04 requires separate approval. [Roadmap](ROADMAP.md)

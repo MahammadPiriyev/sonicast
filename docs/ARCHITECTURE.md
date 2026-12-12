@@ -54,3 +54,9 @@ A future backend would need explicit opt-in, capability and permission checks, i
 ## Synchronization
 
 Phase 04 will evaluate delaying faster outputs to align with the slowest, per-endpoint calibration, and drift correction. Report measured acoustic values with the method and sample count alongside estimated software timing. [Synchronization research](research/SYNCHRONIZATION.md)
+
+## Phase 03 production hardening
+
+Session Start is one-shot, with explicit rollback for partial source/endpoint initialization. The source start gate and route exclusion rules still precede rendering. Endpoint stop runs on its owning render thread; fault/cleanup diagnostics are collected without interrupting the other clients. A stuck native thread is not force-disposed. Matching channel counts map in the render buffer in place, while different layouts keep separate scratch. All writes enforce finite samples and a −1 dBFS sample ceiling with no look-ahead. It is not a true-peak limiter.
+
+The ring carries no per-frame timestamps. It now publishes the last completed block's exclusive frame position and monotonic host time. Endpoints expose optional backend render clock observations and software processing duration; process utilization/memory are sampled by the control thread. These are synchronization inputs, not measurements of audible timing. See [Phase 03](phases/PHASE-03.md).

@@ -251,3 +251,18 @@ Expected result for every row: all targets audible. Record the measured offset w
 | E-EP-*, E-LC-1/5 | HW-ID-01, HW-LC-01 |
 | E-MD-1, PERF P1/P2 | HW-PERF-01, SIM-01/02 |
 | E-MD-2, E-MD-3, E-MD-6, E-MD-7, SYNC Q3 (RATEADJUST and MMCSS A/B) | Phase 04 engineering experiments, not PoC acceptance |
+
+## Phase 03 Windows smoke test
+
+Pending on the Phase 03 branch. From its Windows checkout, run the standard Release builds and both Windows test filters above. After HW-SAFE-00, keep AirPods out of your ears and AUX at low volume. Execute:
+
+```powershell
+dotnet run --project src/Sonicast.Cli -c Release --no-build -- list
+$bt = Read-Host 'AirPods stereo endpoint index'
+$aux = Read-Host 'AUX endpoint index'
+dotnet run --project src/Sonicast.Cli -c Release --no-build -- start --source tone --targets $bt $aux --amplitude 0.05 --duration 10 --stats 2
+```
+
+Verify low-level tone on both outputs and final diagnostics after shutdown. Then run the three Phase 02B regression commands above for system capture, native-output exclusion and R1 rejection, following their separate default-output prerequisites. Do not use `--allow-native` to bypass the test. Repeat one safe start/stop, stopping early with Ctrl+C, and record any stalls, duplicate playback or cleanup warnings. These are this phase's hardware smoke checks, not an acoustic synchronization test.
+
+The dependency-free [synthetic benchmark harness](../tools/Sonicast.Core.Benchmarks/README.md) can be run separately. It uses no audio devices. On a constrained Linux executor where the MTP named pipe cannot be created, run the built portable xUnit executable directly: `dotnet tests/Sonicast.Core.Tests/bin/Release/net10.0/Sonicast.Core.Tests.dll`.
