@@ -16,16 +16,19 @@ internal sealed record AudioInventory(IReadOnlyList<EndpointInfo> Outputs, IRead
 internal interface IDesktopAudio
 {
     AudioInventory Discover();
+    IReadOnlyList<EndpointInfo> DiscoverOutputs() => Discover().Outputs;
+    IEndpointEvents? WatchEndpoints() => null;
     void Play(PlaybackRequest request, PlaybackRun run);
 }
 
-internal sealed class WindowsDesktopAudio(CalibrationStore profiles) : IDesktopAudio
+internal sealed class WindowsDesktopAudio(CalibrationStore profiles) : IDesktopAudio, IPlaybackDevices
 {
     private readonly WindowsAudioBackend _backend = new();
 
-    public AudioInventory Discover() => new(
-        _backend.Endpoints.GetRenderEndpoints(includeInactive: true),
-        ListSources(), _backend.ProcessLoopbackSupported);
+    public AudioInventory Discover() => new(DiscoverOutputs(), ListSources(), _backend.ProcessLoopbackSupported);
+
+    public IReadOnlyList<EndpointInfo> DiscoverOutputs() => _backend.Endpoints.GetRenderEndpoints(includeInactive: true);
+    public IEndpointEvents WatchEndpoints() => _backend.WatchEndpoints();
 
     public void Play(PlaybackRequest request, PlaybackRun run)
     {
@@ -37,55 +40,94 @@ internal sealed class WindowsDesktopAudio(CalibrationStore profiles) : IDesktopA
             throw new InvalidOperationException("System and application capture require Windows build 20348 or later.");
         }
 
-        var outputs = _backend.Endpoints.GetRenderEndpoints(includeInactive: true);
-        var routeChanged = 0;
-        using var events = _backend.WatchEndpoints();
-        void OnDefaultChanged(string? _) => Interlocked.Exchange(ref routeChanged, 1);
+        using var events = WatchEndpoints();
+        using var power = TryWatchPower(run, out var powerWarning);
+        void OnDefaultChanged(string? id) => run.Post(new SessionEvent(SessionEventKind.Default, id));
+        void OnEndpointAdded(string id) => run.Post(new SessionEvent(SessionEventKind.Endpoint, id));
+        void OnEndpointChanged(string id, EndpointState state) => run.Post(new SessionEvent(SessionEventKind.Endpoint, id, state));
         events.DefaultRenderEndpointChanged += OnDefaultChanged;
+        events.EndpointAdded += OnEndpointAdded;
+        events.EndpointStateChanged += OnEndpointChanged;
         try
         {
-            if (!_backend.TryGetNativeRenderEndpointIds(out var native))
-            {
-                throw new InvalidOperationException("Windows default outputs could not be verified. Refresh your devices and try again.");
-            }
-
-            var nativeIds = native.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var ids = request.Outputs.Select(output => output.Id).ToArray();
-            if (ids.Any(nativeIds.Contains))
-            {
-                throw new InvalidOperationException("A selected device is now a Windows default output. Refresh devices and select an available mirror output.");
-            }
-
-            var kind = request.Source.ProcessId == 0 ? SourceKind.ProcessLoopback : SourceKind.ApplicationLoopback;
-            var decision = RoutingValidator.Validate(new RoutingRequest(kind, null, ids, false,
-                outputs.Select(output => ((EndpointInfo)output) with { IsNative = nativeIds.Contains(output.Id) }).ToArray()));
-            if (!decision.IsValid)
-            {
-                throw new InvalidOperationException(string.Join(" ", decision.Errors));
-            }
-
-            var options = CreateOptions(request, decision.Targets, kind, profiles, DateTimeOffset.UtcNow, out var notice);
-            using var engine = CreateEngine(request.Source, decision.Targets, options, run);
-            long retryAt = 0;
-            EnginePlayback.Run(engine, run, ids, () =>
-            {
-                if (!_backend.TryGetNativeRenderEndpointIds(out var currentNative))
-                {
-                    retryAt = Environment.TickCount64 + 250;
-                    Interlocked.Exchange(ref routeChanged, 1);
-                    return "Windows default outputs could not be rechecked. Existing output protection stays active.";
-                }
-
-                retryAt = 0;
-                engine.OnNativeEndpointsChanged(currentNative.ToArray());
-                return null;
-            }, () => Environment.TickCount64 >= retryAt && Interlocked.Exchange(ref routeChanged, 0) != 0, notice);
+            new EnginePlayback(this, request, run, powerWarning).Run();
         }
         finally
         {
             events.DefaultRenderEndpointChanged -= OnDefaultChanged;
+            events.EndpointAdded -= OnEndpointAdded;
+            events.EndpointStateChanged -= OnEndpointChanged;
         }
     }
+
+    private static WindowsPowerEvents? TryWatchPower(PlaybackRun run, out string? warning)
+    {
+        try
+        {
+            warning = null;
+            return new WindowsPowerEvents(suspended =>
+                run.Post(new SessionEvent(suspended ? SessionEventKind.Suspend : SessionEventKind.Resume)));
+        }
+        catch (Win32Exception exception)
+        {
+            warning = "Windows sleep notifications could not be registered. " + exception.Message;
+            return null;
+        }
+    }
+
+    IReadOnlyList<EndpointInfo> IPlaybackDevices.ReadOutputs() => DiscoverOutputs();
+
+    public IReadOnlyList<string>? ReadNative() =>
+        _backend.TryGetNativeRenderEndpointIds(out var ids) ? ids : null;
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000",
+        Justification = "Ownership passes to the engine on successful construction.")]
+    public SonicastEngine CreateEngine(PlaybackRequest request, PlaybackRun run)
+    {
+        var source = CreateSource(request.Source);
+        try
+        {
+            return new SonicastEngine(new MeteredSource(source, run), [], new EngineOptions
+            {
+                SourceKind = Kind(request),
+                Synchronize = request.Synchronize,
+                SyncMode = request.Mode,
+                TargetLatencyMilliseconds = request.BufferMilliseconds,
+                StartWithoutOutputs = true,
+            });
+        }
+        catch
+        {
+            source.Dispose();
+            throw;
+        }
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000",
+        Justification = "TryAttachOutput accepts sink ownership on success and failure.")]
+    public bool Attach(SonicastEngine engine, PlaybackRequest request, EndpointInfo endpoint, OutputRequest output,
+        out string? error, out string? notice)
+    {
+        var kind = Kind(request);
+        // The supervisor and engine both check current default IDs. Catalog flags can lag a default notification.
+        var route = RoutingValidator.Validate(new RoutingRequest(kind, null, [endpoint.Id], false, [endpoint with { IsNative = false }]));
+        if (!route.IsValid)
+        {
+            error = string.Join(" ", route.Errors);
+            notice = null;
+            return false;
+        }
+
+        var options = CreateOptions(request with { Outputs = [output] }, [endpoint], kind, profiles, DateTimeOffset.UtcNow, out notice);
+        var attach = new OutputAttachment(0, options.EndpointDelayMilliseconds.GetValueOrDefault(endpoint.Id),
+            options.EndpointOutputLatencyMilliseconds.TryGetValue(endpoint.Id, out var latency) ? latency : null,
+            options.MeasuredOutputLatencyEndpointIds.Contains(endpoint.Id));
+        return engine.TryAttachOutput(_backend.CreateRenderSink(endpoint, request.Synchronize && request.Mode == SyncMode.LowLatency),
+            attach, out error);
+    }
+
+    private static SourceKind Kind(PlaybackRequest request) =>
+        request.Source.ProcessId == 0 ? SourceKind.ProcessLoopback : SourceKind.ApplicationLoopback;
 
     internal static EngineOptions CreateOptions(PlaybackRequest request, IReadOnlyList<EndpointInfo> targets,
         SourceKind kind, CalibrationStore profiles, DateTimeOffset now, out string? notice)
@@ -149,47 +191,20 @@ internal sealed class WindowsDesktopAudio(CalibrationStore profiles) : IDesktopA
         };
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000",
-        Justification = "The engine owns the source and sinks after construction; failure rolls back unstarted adapters.")]
-    private SonicastEngine CreateEngine(ApplicationSource selection, IReadOnlyList<EndpointInfo> targets,
-        EngineOptions options, PlaybackRun run)
+    private IAudioSource CreateSource(ApplicationSource selection)
     {
-        var sinks = new List<IRenderSink>(targets.Count);
-        IAudioSource? source = null;
-        try
+        if (selection.ProcessId == 0)
         {
-            if (selection.ProcessId != 0)
-            {
-                using var process = Process.GetProcessById(checked((int)selection.ProcessId));
-                if (process.HasExited || process.StartTime != selection.StartedAt || ProcessTree.IsSelfOrAncestor(selection.ProcessId))
-                {
-                    throw new InvalidOperationException("The selected application is no longer available. Refresh sources and select it again.");
-                }
-
-                source = _backend.CreateApplicationLoopback(selection.ProcessId);
-            }
-            else
-            {
-                source = _backend.CreateProcessLoopback();
-            }
-
-            foreach (var endpoint in targets)
-            {
-                sinks.Add(_backend.CreateRenderSink(endpoint, options.Synchronize && options.SyncMode == SyncMode.LowLatency));
-            }
-
-            return new SonicastEngine(new MeteredSource(source, run), sinks, options);
+            return _backend.CreateProcessLoopback();
         }
-        catch
+
+        using var process = Process.GetProcessById(checked((int)selection.ProcessId));
+        if (process.HasExited || process.StartTime != selection.StartedAt || ProcessTree.IsSelfOrAncestor(selection.ProcessId))
         {
-            source?.Dispose();
-            foreach (var sink in sinks)
-            {
-                sink.Dispose();
-            }
-
-            throw;
+            throw new InvalidOperationException("The selected application is no longer available. Refresh sources and select it again.");
         }
+
+        return _backend.CreateApplicationLoopback(selection.ProcessId);
     }
 
     private static IReadOnlyList<ApplicationSource> ListSources()

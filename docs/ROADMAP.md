@@ -12,7 +12,7 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 | 03 | Production Core Audio Engine | Main at the Phase 03 baseline, with Windows and maintainer playback validation ([report](phases/PHASE-03.md)) |
 | 04 | Synchronization and latency compensation | Software complete with automated validation; physical audio and A/V validation pending ([report](phases/PHASE-04.md)) |
 | 05 | Avalonia desktop UI | Implemented and validated without audible playback ([report](phases/PHASE-05.md)) |
-| 06 | Device lifecycle management | Planned |
+| 06 | Device lifecycle and recovery | In verification ([report](phases/PHASE-06.md)) |
 | 07 | Linux audio backend | Planned |
 | 08 | macOS audio backend | Planned |
 | 09 | Cross-platform testing and optimization | Planned |

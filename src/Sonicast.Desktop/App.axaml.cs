@@ -6,6 +6,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Sonicast.Audio.Windows;
+using Sonicast.Core.Endpoints;
 using Sonicast.Desktop.Audio;
 using Sonicast.Desktop.Settings;
 using Sonicast.Desktop.ViewModels;
@@ -25,7 +26,8 @@ internal sealed partial class App(EventWaitHandle activation) : Application
             var store = new SettingsStore(Path.Combine(local, "desktop.json"));
             var (settings, warning) = store.Load();
             var profiles = new CalibrationStore(Path.Combine(local, "calibration"));
-            var model = new MainViewModel(new WindowsDesktopAudio(profiles), profiles, settings, warning);
+            var audio = new WindowsDesktopAudio(profiles);
+            var model = new MainViewModel(audio, profiles, settings, warning);
             var window = new MainWindow { DataContext = model };
             window.RestorePlacement(settings.Window);
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -41,10 +43,37 @@ internal sealed partial class App(EventWaitHandle activation) : Application
                 }
             };
             var saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            var inventoryTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+            IEndpointEvents? idleEvents = null;
             Task save = Task.CompletedTask;
             var quitting = false;
             var closed = false;
             var opened = false;
+
+            void QueueInventory() => Dispatcher.UIThread.Post(() =>
+            {
+                if (!quitting && !model.Running && !model.Starting)
+                {
+                    inventoryTimer.Stop();
+                    inventoryTimer.Start();
+                }
+            });
+            void OnEndpointChanged(string _, EndpointState __) => QueueInventory();
+            void OnEndpointAdded(string _) => QueueInventory();
+            void OnDefaultChanged(string? _) => QueueInventory();
+            inventoryTimer.Tick += (_, _) =>
+            {
+                if (model.Loading || model.RefreshOutputsCommand.IsRunning)
+                {
+                    return;
+                }
+
+                inventoryTimer.Stop();
+                if (model.RefreshOutputsCommand.CanExecute(null))
+                {
+                    model.RefreshOutputsCommand.Execute(null);
+                }
+            };
 
             async Task SaveAsync()
             {
@@ -126,6 +155,16 @@ internal sealed partial class App(EventWaitHandle activation) : Application
 
                 quitting = true;
                 saveTimer.Stop();
+                inventoryTimer.Stop();
+                if (idleEvents is not null)
+                {
+                    idleEvents.EndpointStateChanged -= OnEndpointChanged;
+                    idleEvents.EndpointAdded -= OnEndpointAdded;
+                    idleEvents.DefaultRenderEndpointChanged -= OnDefaultChanged;
+                    idleEvents.Dispose();
+                    idleEvents = null;
+                }
+
                 try
                 {
                     await model.ShutdownAsync();
@@ -175,6 +214,18 @@ internal sealed partial class App(EventWaitHandle activation) : Application
                 if (!opened)
                 {
                     opened = true;
+                    try
+                    {
+                        idleEvents = audio.WatchEndpoints();
+                        idleEvents.EndpointStateChanged += OnEndpointChanged;
+                        idleEvents.EndpointAdded += OnEndpointAdded;
+                        idleEvents.DefaultRenderEndpointChanged += OnDefaultChanged;
+                    }
+                    catch (Exception)
+                    {
+                        model.SettingsWarning = "Automatic device discovery is unavailable. Use Refresh to update the list.";
+                    }
+
                     model.RefreshCommand.Execute(null);
                 }
             };

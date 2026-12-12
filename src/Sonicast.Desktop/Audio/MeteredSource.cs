@@ -13,6 +13,7 @@ internal sealed class MeteredSource(IAudioSource source, PlaybackRun run) : IAud
     public void Initialize() => source.Initialize();
     public void Start(IFrameWriter writer) => source.Start(new PeakWriter(writer, run));
     public void Stop() => source.Stop();
+    public bool TryCompleteShutdown() => source.TryCompleteShutdown();
     public void Dispose() => source.Dispose();
 
     private sealed class PeakWriter(IFrameWriter writer, PlaybackRun run) : IFrameWriter

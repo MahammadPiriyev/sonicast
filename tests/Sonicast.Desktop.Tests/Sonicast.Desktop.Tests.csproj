@@ -9,6 +9,7 @@
     <Using Include="Xunit" />
     <PackageReference Include="xunit.v3" />
     <ProjectReference Include="..\..\src\Sonicast.Desktop\Sonicast.Desktop.csproj" />
+    <Compile Include="..\Sonicast.Core.Tests\Fakes\FakeAudioSource.cs" Link="Fakes\FakeAudioSource.cs" />
     <Compile Include="..\Sonicast.Core.Tests\Fakes\FakeRenderSink.cs" Link="Fakes\FakeRenderSink.cs" />
     <Compile Include="..\Sonicast.Core.Tests\Fakes\Poll.cs" Link="Fakes\Poll.cs" />
   </ItemGroup>

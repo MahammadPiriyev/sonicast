@@ -54,6 +54,7 @@ public sealed class EndpointPipeline : IDisposable
     private int _requestedTarget;
     private EndpointSynchronizer? _synchronizer; // only touched by the render thread after Start
     internal int DeviceBufferFrames => _bufferFrames;
+    internal int InitialReaderTargetFrames { get; private set; }
     private bool _disposed;
     private bool _sinkReleased;
 
@@ -134,6 +135,7 @@ public sealed class EndpointPipeline : IDisposable
             // underruns (review M4). Margin: 30 ms for source packet size and scheduling jitter.
             var minimum = frames + (sampleRate * 30L / 1000);
             _targetLatencyFrames = (int)Math.Min(Math.Max(_options.TargetLatencyFrames, minimum), _ring.MaxTargetLatencyFrames);
+            InitialReaderTargetFrames = _targetLatencyFrames;
             _estimatedStreamLatencyMs = _sink.StreamLatencyMilliseconds;
             _bufferFrames = frames;
             _renderFormat = format;
@@ -196,6 +198,9 @@ public sealed class EndpointPipeline : IDisposable
     }
 
     internal bool TryRequestDelay(int extraFrames)
+        => TryRequestSynchronization(_syncBaseTarget, extraFrames);
+
+    internal bool TryRequestSynchronization(int commonTargetFrames, int extraFrames)
     {
         if (_synchronizer is null || State is PipelineState.Created or PipelineState.Stopped or
             PipelineState.Failed or PipelineState.Faulted)
@@ -203,12 +208,13 @@ public sealed class EndpointPipeline : IDisposable
             return false;
         }
 
-        var target = (long)_syncBaseTarget + extraFrames;
-        if (DescribeSyncBudgetViolation(_syncBaseTarget, extraFrames) is not null)
+        var target = (long)commonTargetFrames + extraFrames;
+        if (DescribeSyncBudgetViolation(commonTargetFrames, extraFrames) is not null)
         {
             return false;
         }
 
+        _syncBaseTarget = commonTargetFrames;
         Volatile.Write(ref _requestedTarget, (int)target);
         return true;
     }

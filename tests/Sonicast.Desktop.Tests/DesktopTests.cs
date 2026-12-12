@@ -34,6 +34,7 @@ public sealed class DesktopTests : IDisposable
             Appearance = Appearance.Dark,
             MasterVolume = 42,
             Mode = SyncMode.VideoSync,
+            AutoReconnect = false,
             Window = new WindowPlacement(900, 680, -1200, 215, true),
             Outputs = new() { [Available.Id] = new OutputPreference(true, 80, 0) },
         };
@@ -43,6 +44,7 @@ public sealed class DesktopTests : IDisposable
         Assert.Equal(settings.Window, read.Window);
         Assert.Equal(settings.Appearance, read.Appearance);
         Assert.Equal(settings.Mode, read.Mode);
+        Assert.False(read.AutoReconnect);
         Assert.Equal(42, read.MasterVolume);
         Assert.Equal(settings.Outputs[Available.Id], read.Outputs["FAKE:0"]);
         Assert.Empty(Directory.EnumerateFiles(_directory, "*.tmp"));
@@ -97,10 +99,10 @@ public sealed class DesktopTests : IDisposable
             model.Poll();
             Assert.True(model.Running);
             Assert.False(model.CanConfigure);
-            Assert.Equal(0.2f, Assert.Single(audio.Run!.Gains), 3);
+            Assert.Equal(0.2f, audio.Run!.Controls.MasterVolume * Assert.Single(audio.Run.Controls.Outputs).Volume, 3);
             model.MasterVolume = 50;
             output.Volume = 60;
-            Assert.Equal(0.3f, Assert.Single(audio.Run.Gains), 3);
+            Assert.Equal(0.3f, audio.Run.Controls.MasterVolume * Assert.Single(audio.Run.Controls.Outputs).Volume, 3);
 
             await model.TogglePlaybackCommand.ExecuteAsync(null);
             var shutdown = model.ShutdownAsync();
@@ -119,7 +121,7 @@ public sealed class DesktopTests : IDisposable
     }
 
     [Fact]
-    public async Task ConnectStartsAndReconfiguresPlaybackAndLastDisconnectStops()
+    public async Task ConnectUpdatesTheSameSessionAndLastDisconnectStops()
     {
         var second = Available with { Id = "fake:1", FriendlyName = "Second output" };
         var audio = new TestAudio([Available, second]);
@@ -131,26 +133,31 @@ public sealed class DesktopTests : IDisposable
 
         try
         {
-            await ChangeRouteAsync(model, firstRow);
+            model.ChangeRouteCommand.Execute(firstRow);
+            await ObserveAsync(model, () => firstRow.Connected);
             Assert.True(model.Running);
             Assert.True(firstRow.Connected);
             Assert.Equal("Disconnect", firstRow.RouteAction);
             Assert.False(secondRow.Connected);
 
-            await ChangeRouteAsync(model, secondRow);
+            model.ChangeRouteCommand.Execute(secondRow);
+            await ObserveAsync(model, () => secondRow.Connected);
             Assert.True(firstRow.Connected);
             Assert.True(secondRow.Connected);
             Assert.Equal("2 connected", model.ConnectedSummary);
 
-            await ChangeRouteAsync(model, firstRow);
+            model.ChangeRouteCommand.Execute(firstRow);
+            await ObserveAsync(model, () => audio.Requests.Count == 3 && !firstRow.Connected);
             Assert.False(firstRow.Connected);
             Assert.True(secondRow.Connected);
 
-            await ChangeRouteAsync(model, secondRow);
+            model.ChangeRouteCommand.Execute(secondRow);
+            await ObserveAsync(model, () => !model.Running && !model.Stopping);
             Assert.False(model.Running);
             Assert.False(secondRow.Connected);
             Assert.Equal("Connect", secondRow.RouteAction);
             Assert.False(model.TogglePlaybackCommand.CanExecute(null));
+            Assert.Equal(1, audio.Sessions);
 
             Assert.Collection(audio.Requests,
                 requested => Assert.Equal([Available.Id], requested),
@@ -164,7 +171,7 @@ public sealed class DesktopTests : IDisposable
     }
 
     [Fact]
-    public async Task FailedNewRouteRestoresPreviouslyPlayingOutputs()
+    public async Task FailedNewRouteLeavesTheExistingOutputActiveAndCanBeRemoved()
     {
         var second = Available with { Id = "fake:1", FriendlyName = "Second output" };
         var audio = new TestAudio([Available, second], refusedOutput: second.Id);
@@ -176,17 +183,19 @@ public sealed class DesktopTests : IDisposable
 
         try
         {
-            await ChangeRouteAsync(model, firstRow);
-            await ChangeRouteAsync(model, secondRow);
+            model.ChangeRouteCommand.Execute(firstRow);
+            await ObserveAsync(model, () => firstRow.Connected);
+            model.ChangeRouteCommand.Execute(secondRow);
+            await ObserveAsync(model, () => secondRow.Lifecycle == OutputLifecycle.Failed);
             Assert.True(firstRow.Connected);
             Assert.False(secondRow.Connected);
             Assert.Contains("Connection failed", secondRow.RouteDetail);
-            Assert.Contains("Previous outputs were restored", model.Error);
+            Assert.True(secondRow.Selected);
+            Assert.Equal(1, audio.Sessions);
+            model.ChangeRouteCommand.Execute(secondRow);
+            await ObserveAsync(model, () => audio.Requests.Count == 3 && !secondRow.Requested);
             Assert.False(secondRow.Selected);
-            Assert.Collection(audio.Requests,
-                requested => Assert.Equal([Available.Id], requested),
-                requested => Assert.Equal([Available.Id, second.Id], requested),
-                requested => Assert.Equal([Available.Id], requested));
+            Assert.True(firstRow.Connected);
         }
         finally
         {
@@ -194,8 +203,23 @@ public sealed class DesktopTests : IDisposable
         }
     }
 
-    private static Task ChangeRouteAsync(MainViewModel model, OutputRow output) =>
-        model.ChangeRouteCommand.ExecuteAsync(output).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+    private static async Task ObserveAsync(MainViewModel model, Func<bool> condition)
+    {
+        var deadline = System.Diagnostics.Stopwatch.StartNew();
+        do
+        {
+            model.Poll();
+            if (condition())
+            {
+                return;
+            }
+
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+        while (deadline.Elapsed < TimeSpan.FromSeconds(7));
+
+        Assert.Fail("The requested device state was not published.");
+    }
 
     [Fact]
     public void ApplicationProfilePreservesMeasuredEvidenceAndHonorsExplicitZero()
@@ -227,6 +251,7 @@ public sealed class DesktopTests : IDisposable
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource AllowCleanup { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public ConcurrentQueue<string[]> Requests { get; } = new();
+        public int Sessions { get; private set; }
         public bool CleanedUp { get; private set; }
         public PlaybackRun? Run { get; private set; }
 
@@ -234,25 +259,28 @@ public sealed class DesktopTests : IDisposable
 
         public void Play(PlaybackRequest request, PlaybackRun run)
         {
-            Requests.Enqueue(request.Outputs.Select(output => output.Id).ToArray());
-            if (request.Outputs.Any(output => output.Id == refusedOutput))
-            {
-                throw new InvalidOperationException("Output could not be opened.");
-            }
-
+            Sessions++;
             Run = run;
-            run.Publish(new PlaybackState(new EngineSnapshot
+            do
             {
-                Source = "test",
-                Endpoints = request.Outputs.Select(output => new EndpointSnapshot
+                var outputs = run.Controls.Outputs;
+                Requests.Enqueue(outputs.Select(output => output.Id).ToArray());
+                var routes = outputs.Select(output => new OutputRoute(output.Id,
+                    output.Id == refusedOutput ? OutputLifecycle.Failed : OutputLifecycle.Active, null)).ToArray();
+                run.Publish(new PlaybackState(new EngineSnapshot
                 {
-                    EndpointId = output.Id,
-                    DisplayName = output.Id,
-                    State = PipelineState.Running,
-                }).ToArray(),
-            }, true));
-            Started.TrySetResult();
-            run.Stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(10));
+                    Source = "test",
+                    Endpoints = routes.Where(route => route.Lifecycle == OutputLifecycle.Active).Select(route => new EndpointSnapshot
+                    {
+                        EndpointId = route.Id,
+                        DisplayName = route.Id,
+                        State = PipelineState.Running,
+                    }).ToArray(),
+                }, Running: true, Routes: routes));
+                Started.TrySetResult();
+            }
+            while (WaitHandle.WaitAny([run.Stop.WaitHandle, run.Wake], TimeSpan.FromSeconds(10)) == 1);
+
             AllowCleanup.Task.GetAwaiter().GetResult();
             CleanedUp = true;
         }

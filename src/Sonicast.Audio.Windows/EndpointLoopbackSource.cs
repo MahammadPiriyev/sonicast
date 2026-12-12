@@ -106,6 +106,9 @@ public sealed class EndpointLoopbackSource : IAudioSource
     public void Stop() => _loop?.Stop();
 
     /// <inheritdoc />
+    public bool TryCompleteShutdown() => _loop?.TryCompleteShutdown() ?? true;
+
+    /// <inheritdoc />
     public void Dispose()
     {
         if (_disposed)

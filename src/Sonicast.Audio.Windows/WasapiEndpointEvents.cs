@@ -36,12 +36,16 @@ public sealed class WasapiEndpointEvents : IEndpointEvents
         }
 
         _client.DeviceStateChanged += OnDeviceStateChanged;
+        _client.DeviceAdded += OnDeviceAdded;
         _client.DeviceRemoved += OnDeviceRemoved;
         _client.DefaultDeviceChanged += OnDefaultDeviceChanged;
     }
 
     /// <inheritdoc />
     public event Action<string?>? DefaultRenderEndpointChanged;
+
+    /// <inheritdoc />
+    public event Action<string>? EndpointAdded;
 
     /// <inheritdoc />
     public event Action<string, EndpointState>? EndpointStateChanged;
@@ -55,6 +59,7 @@ public sealed class WasapiEndpointEvents : IEndpointEvents
         }
 
         _client.DeviceStateChanged -= OnDeviceStateChanged;
+        _client.DeviceAdded -= OnDeviceAdded;
         _client.DeviceRemoved -= OnDeviceRemoved;
         _client.DefaultDeviceChanged -= OnDefaultDeviceChanged;
         _client.Dispose();
@@ -82,6 +87,15 @@ public sealed class WasapiEndpointEvents : IEndpointEvents
         }
 
         Raise(() => EndpointStateChanged?.Invoke(e.DeviceId, EndpointState.NotPresent));
+    }
+
+    private void OnDeviceAdded(object? sender, DeviceNotificationEventArgs e)
+    {
+        if (IsRenderId(e.DeviceId))
+        {
+            // The added callback has no state. Let the control thread read the catalog.
+            Raise(() => EndpointAdded?.Invoke(e.DeviceId));
+        }
     }
 
     private void OnDefaultDeviceChanged(object? sender, DefaultDeviceChangedEventArgs e)

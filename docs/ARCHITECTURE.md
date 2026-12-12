@@ -18,11 +18,17 @@ Each host references Core and its selected backend. Backends reference Core for 
 
 ## Desktop session boundary
 
-The ViewModel uses a desktop audio contract for discovery and playback. The Windows host validates current endpoints with Core routing rules, verifies native output roles and creates WASAPI adapters behind that contract. A dedicated control thread owns the shared CLI/Desktop engine lease, endpoint event subscription and engine from startup through cleanup. Default-output event handlers only mark the routes for revalidation. Capture and render processing stay on their existing threads.
+The ViewModel uses a desktop audio contract for discovery and playback. The Windows host validates current endpoints with Core routing rules, verifies native output roles and creates WASAPI adapters behind that contract. A dedicated control thread owns the shared CLI/Desktop engine lease, endpoint event subscription and engine from startup through cleanup. Endpoint and power callbacks post events to this thread. Capture and render processing stay on their existing threads.
 
-The UI publishes an effective gain vector based on the master and individual volume controls. Each pipeline applies its latest gain with a short block ramp before the limiter. A capture adapter publishes a scalar interval peak without copying samples or allocating on the capture thread. The control thread publishes immutable engine snapshots for diagnostics and synchronization status. The UI polls only while a session starts, runs or stops.
+The UI publishes an immutable set of requested outputs, individual gains, master gain and reconnect policy. Each pipeline applies its latest gain with a short block ramp before the limiter. A capture adapter publishes a scalar interval peak without copying samples or allocating on the capture thread. The control thread publishes immutable snapshots for diagnostics and lifecycle status. The UI polls during a session and refreshes the idle catalog on debounced Windows notifications.
 
 The desktop process has a separate named activation signal and single-instance mutex. `%LOCALAPPDATA%\Sonicast\desktop.json` stores desktop preferences and window placement with atomic replacement. Both hosts use the existing calibration profile format and directory, including its endpoint fingerprint and evidence checks.
+
+## Device lifecycle
+
+An attachment opens a fresh render client, binds an independent ring cursor and admits its timing plan only if the existing ring budget can hold it. Existing readers adjust toward the new synchronization targets through the bounded rate controller. Detaching an output signals its thread and retires the client on the control thread after the render call has returned. The capture generation survives even when all selected outputs are temporarily absent. A protected Windows default is muted as soon as its ID is reported and its managed stream is retired. Newly opened streams start at zero gain until native roles are verified again.
+
+The Windows supervisor enumerates on topology changes and before reopening an output so calibration is checked against current format, transport and age. Retries use 250 ms, 500 ms, 1 s, 2 s and 4 s delays before waiting for a new availability event or a user retry. A stable 30-second period resets the failure budget. Capture faults and suspend/resume can replace the capture generation. The supervisor retains the session lease while waiting for drivers to release an older generation.
 
 ## Endpoints and audio path
 
@@ -35,7 +41,7 @@ Capture source → interleaved float32 → bounded single-writer broadcast ring
                                            └→ reader → channel map / gain → output N
 ```
 
-The capture source owns its capture loop. Each endpoint pipeline uses its own render thread and read cursor. A slow reader drops old frames independently, and the writer never waits. A stalled, failed, or invalidated output faults its pipeline without stopping the other outputs. Failed outputs require a restart. The ring stores frames without timestamps. Device timing samples pair a playback position with a monotonic host timestamp in `Stopwatch` ticks. The reported drift and WASAPI stream latency are estimates. Acoustic synchronization, delay compensation, hot-add and auto-reacquisition are planned.
+The capture source owns its capture loop. Each endpoint pipeline uses its own render thread and read cursor. A slow reader drops old frames independently, and the writer never waits. A stalled, failed, or invalidated output faults its pipeline independently. The desktop supervisor can reacquire that output. The ring stores frames without timestamps. Device timing samples pair a playback position with a monotonic host timestamp in `Stopwatch` ticks. The reported drift and WASAPI stream latency are estimates.
 
 Windows uses shared-mode, event-driven WASAPI sessions and negotiates format conversion in the backend. The render-thread preparation hook lets the sink register with MMCSS on its owning thread, and the sink releases the registration during stop on that same thread. Notification handlers enqueue work from system callbacks. The CLI consumes it on its control thread. [Device lifecycle research](research/DEVICE-LIFECYCLE.md)
 

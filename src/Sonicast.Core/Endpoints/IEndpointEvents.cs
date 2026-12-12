@@ -10,6 +10,9 @@ public interface IEndpointEvents : IDisposable
     /// </summary>
     event Action<string?>? DefaultRenderEndpointChanged;
 
+    /// <summary>A new render endpoint was registered. Refresh the catalog to read its state.</summary>
+    event Action<string>? EndpointAdded;
+
     /// <summary>A render endpoint changed state, or was removed (reported as <see cref="EndpointState.NotPresent"/>).</summary>
     event Action<string, EndpointState>? EndpointStateChanged;
 }

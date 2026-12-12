@@ -28,6 +28,7 @@ internal sealed class WasapiCaptureLoop : IDisposable
     private volatile bool _stop;
     private int _started;
     private int _disposed;
+    private int _resourcesReleased;
     private long _frames;
     private Exception? _fault;
     private bool _threadAbandoned;
@@ -126,9 +127,20 @@ internal sealed class WasapiCaptureLoop : IDisposable
         }
 
         Stop();
-        if (_threadAbandoned)
+        TryCompleteShutdown();
+    }
+
+    internal bool TryCompleteShutdown()
+    {
+        if (Volatile.Read(ref _disposed) == 0 || _thread is { } thread && !thread.Join(TimeSpan.Zero))
         {
-            return; // Leak rather than use-after-free.
+            return false;
+        }
+
+        _thread = null;
+        if (Interlocked.Exchange(ref _resourcesReleased, 1) != 0)
+        {
+            return true;
         }
 
         try
@@ -141,6 +153,7 @@ internal sealed class WasapiCaptureLoop : IDisposable
         }
 
         _event.Dispose();
+        return true;
     }
 
     private void Run()

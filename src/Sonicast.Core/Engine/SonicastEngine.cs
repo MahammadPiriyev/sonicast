@@ -14,14 +14,15 @@ namespace Sonicast.Core.Engine;
 /// Ownership: the engine owns the source and every sink and disposes them on <see cref="Stop"/>.
 /// Public methods are called from one control thread. Routing must already be validated (R8).
 /// </summary>
-public sealed class SonicastEngine : IDisposable
+public sealed partial class SonicastEngine : IDisposable
 {
     private readonly IAudioSource _source;                 // owned
-    private readonly IReadOnlyList<IRenderSink> _sinks;     // owned (through pipelines)
+    private readonly Queue<IRenderSink> _pendingSinks;     // owned until a pipeline claims the sink
     private readonly EngineOptions _options;
     private readonly List<EndpointPipeline> _pipelines = [];
     private readonly Dictionary<string, double> _syncDelays;
     private readonly Dictionary<string, double> _outputLatencies;
+    private readonly HashSet<string> _measuredOutputLatencies;
     private readonly Dictionary<EndpointPipeline, double> _automaticOffsets = [];
     private double _alignmentNormalizationMs;
 
@@ -49,6 +50,9 @@ public sealed class SonicastEngine : IDisposable
     private bool _startAttempted;
     private bool _sourceStartAttempted;
     private bool _stopped;
+    private string? _capturedEndpointId;
+    private int _initialTargetFrames;
+    private int _selectedEndpoints;
     private long _finalFramesCaptured;
     private string? _finalSourceDescription;
     private Exception? _finalSourceFault;
@@ -61,7 +65,9 @@ public sealed class SonicastEngine : IDisposable
     public SonicastEngine(IAudioSource source, IReadOnlyList<IRenderSink> sinks, EngineOptions options)
     {
         _source = source ?? throw new ArgumentNullException(nameof(source));
-        _sinks = sinks ?? throw new ArgumentNullException(nameof(sinks));
+        ArgumentNullException.ThrowIfNull(sinks);
+        _pendingSinks = new Queue<IRenderSink>(sinks);
+        _selectedEndpoints = _pendingSinks.Count;
         _options = options ?? throw new ArgumentNullException(nameof(options));
         if (!(options.RingSeconds is >= 0.5 and <= MaximumRingSeconds))
         {
@@ -83,13 +89,14 @@ public sealed class SonicastEngine : IDisposable
         {
             ValidateDelay(delay.Value);
             if (string.IsNullOrWhiteSpace(delay.Key) ||
-                !_sinks.Any(sink => string.Equals(sink.EndpointId, delay.Key, StringComparison.OrdinalIgnoreCase)))
+                !_pendingSinks.Any(sink => string.Equals(sink.EndpointId, delay.Key, StringComparison.OrdinalIgnoreCase)))
             {
                 throw new ArgumentException("Every delay must refer to a selected output.", nameof(options));
             }
         }
 
         _outputLatencies = new Dictionary<string, double>(options.EndpointOutputLatencyMilliseconds, StringComparer.OrdinalIgnoreCase);
+        _measuredOutputLatencies = new HashSet<string>(options.MeasuredOutputLatencyEndpointIds, StringComparer.OrdinalIgnoreCase);
         foreach (var latency in _outputLatencies)
         {
             if (string.IsNullOrWhiteSpace(latency.Key) || !(latency.Value is >= 0 and <= 10_000))
@@ -151,14 +158,12 @@ public sealed class SonicastEngine : IDisposable
     private EngineStartResult StartSession()
     {
         AudioFormat format;
-        int target;
-        string? capturedEndpointId;
         try
         {
             _source.Initialize();
-            capturedEndpointId = _source.CapturedEndpointId;
+            _capturedEndpointId = _source.CapturedEndpointId;
             if (_options.SourceKind == SourceKind.EndpointLoopback &&
-                string.IsNullOrWhiteSpace(capturedEndpointId) && string.IsNullOrWhiteSpace(_options.CapturedEndpointId))
+                string.IsNullOrWhiteSpace(_capturedEndpointId) && string.IsNullOrWhiteSpace(_options.CapturedEndpointId))
             {
                 throw new InvalidOperationException("R1: endpoint loopback requires a captured endpoint ID.");
             }
@@ -170,7 +175,7 @@ public sealed class SonicastEngine : IDisposable
             }
 
             var capacity = RingCapacityFrames(_options, format.SampleRate);
-            target = Math.Clamp((int)(format.SampleRate * _options.TargetLatencyMilliseconds / 1000), 1, capacity / 2);
+            _initialTargetFrames = Math.Clamp((int)(format.SampleRate * _options.TargetLatencyMilliseconds / 1000), 1, capacity / 2);
             _ring = new BroadcastRing(format.Channels, capacity, format.SampleRate);
             _captureFormat = format;
         }
@@ -181,24 +186,31 @@ public sealed class SonicastEngine : IDisposable
             return EngineStartResult.CaptureFailed;
         }
 
-        foreach (var sink in _sinks)
+        while (_pendingSinks.TryPeek(out var sink))
         {
             var gain = _options.Gains.TryGetValue(sink.EndpointId, out var g) ? g : 1f;
             var pipeline = new EndpointPipeline(sink, _ring, new PipelineOptions
             {
-                TargetLatencyFrames = target,
+                TargetLatencyFrames = _initialTargetFrames,
                 Gain = gain,
                 StallFaultMilliseconds = _options.StallFaultMilliseconds,
             });
             _pipelines.Add(pipeline);
+            _pendingSinks.Dequeue();
             pipeline.SetCalibratedOutputLatency(
                 _outputLatencies.TryGetValue(sink.EndpointId, out var output) ? output : null,
-                _options.MeasuredOutputLatencyEndpointIds.Contains(sink.EndpointId));
-            if (string.Equals(capturedEndpointId, sink.EndpointId, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(_options.CapturedEndpointId, sink.EndpointId, StringComparison.OrdinalIgnoreCase))
+                _measuredOutputLatencies.Contains(sink.EndpointId));
+            if (IsCapturedEndpoint(sink.EndpointId))
             {
                 // R1 at pipeline start: never render into the captured endpoint, whatever the caller validated.
                 pipeline.Reject("R1: endpoint is being captured; rendering to it would create recursive feedback.");
+                ReleaseRejected(pipeline);
+                continue;
+            }
+
+            if (IsProtectedNative(sink.EndpointId))
+            {
+                pipeline.Reject("R3: Windows is already playing directly to this endpoint.");
                 ReleaseRejected(pipeline);
                 continue;
             }
@@ -219,7 +231,7 @@ public sealed class SonicastEngine : IDisposable
             ConfigureSynchronization(format.SampleRate);
         }
 
-        if (_initialized == 0)
+        if (_initialized == 0 && !(_options.StartWithoutOutputs && _selectedEndpoints == 0))
         {
             Stop();
             return EngineStartResult.NoUsableEndpoint;
@@ -257,7 +269,7 @@ public sealed class SonicastEngine : IDisposable
             }
         }
 
-        if (!launched)
+        if (!launched && !(_options.StartWithoutOutputs && _selectedEndpoints == 0))
         {
             Stop();
             return EngineStartResult.NoUsableEndpoint;
@@ -472,6 +484,7 @@ public sealed class SonicastEngine : IDisposable
     public IReadOnlyList<string> OnNativeEndpointsChanged(IReadOnlyCollection<string> nativeEndpointIds)
     {
         ArgumentNullException.ThrowIfNull(nativeEndpointIds);
+        _nativeEndpointIds = nativeEndpointIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var changed = new List<string>();
         foreach (var pipeline in _pipelines)
         {
@@ -480,12 +493,7 @@ public sealed class SonicastEngine : IDisposable
                 continue;
             }
 
-            var mute = false;
-            foreach (var nativeId in nativeEndpointIds)
-            {
-                mute |= RoutingValidator.MustMuteAfterDefaultChange(_options.SourceKind, pipeline.EndpointId, nativeId, _options.AllowNative);
-            }
-
+            var mute = IsProtectedNative(pipeline.EndpointId);
             if (mute != pipeline.IsMutedNative)
             {
                 pipeline.SetMutedNative(mute);
@@ -571,7 +579,7 @@ public sealed class SonicastEngine : IDisposable
             ProcessWorkingSetBytes = processUsage.WorkingSetBytes,
             ManagedHeapBytes = GC.GetTotalMemory(forceFullCollection: false),
             ShutdownErrors = _shutdownErrors.ToArray(),
-            SelectedEndpoints = _sinks.Count,
+            SelectedEndpoints = _selectedEndpoints,
             InitializedEndpoints = _initialized,
             FailedEndpoints = failed,
             Endpoints = endpoints,
@@ -608,7 +616,7 @@ public sealed class SonicastEngine : IDisposable
 
             slowest = Math.Max(slowest ?? double.NegativeInfinity, presentation);
             calibrated &= _outputLatencies.ContainsKey(endpoint.EndpointId) &&
-                _options.MeasuredOutputLatencyEndpointIds.Contains(endpoint.EndpointId);
+                _measuredOutputLatencies.Contains(endpoint.EndpointId);
         }
 
         return slowest is { } value
@@ -619,7 +627,7 @@ public sealed class SonicastEngine : IDisposable
     /// <summary>
     /// Shutdown order: stop the source, signal all pipelines, join them against one shared deadline, then dispose sinks.
     /// A pipeline that does not exit in time is reported and its sink is NOT disposed (disposing a client still in
-    /// use by a hung driver call could crash the process); it is leaked until process exit.
+    /// use by a hung driver call could crash the process). Hosts may collect it with <see cref="DrainRetiredOutputs"/>.
     /// Returns the IDs of pipelines that did not stop in time. Idempotent.
     /// </summary>
     public IReadOnlyList<string> Stop()
@@ -644,14 +652,16 @@ public sealed class SonicastEngine : IDisposable
             _sourceError ??= Describe(ex);
         }
 
-        foreach (var p in _pipelines)
+        var stopping = _pipelines.Concat(_retiring).ToArray();
+        _retiring.Clear();
+        foreach (var p in stopping)
         {
             p.RequestStop();
         }
 
         var hung = new List<string>();
         var deadline = Stopwatch.StartNew();
-        foreach (var p in _pipelines)
+        foreach (var p in stopping)
         {
             var remaining = _options.JoinTimeout - deadline.Elapsed;
             if (p.Join(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero))
@@ -661,13 +671,14 @@ public sealed class SonicastEngine : IDisposable
             else
             {
                 hung.Add(p.EndpointId);
+                _retiring.Add(p);
             }
         }
 
         // Sinks that never got a pipeline (Start aborted before creating them) are disposed directly.
-        for (var i = _pipelines.Count; i < _sinks.Count; i++)
+        while (_pendingSinks.TryDequeue(out var sink))
         {
-            TryDispose(_sinks[i], "Dispose uninitialized endpoint");
+            TryDispose(sink, "Dispose uninitialized endpoint");
         }
 
         FreezeSourceDiagnostics();

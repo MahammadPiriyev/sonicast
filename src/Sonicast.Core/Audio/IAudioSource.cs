@@ -34,6 +34,9 @@ public interface IAudioSource : IDisposable
     /// <summary>Stops delivery and joins the producer thread. Idempotent.</summary>
     void Stop();
 
+    /// <summary>After disposal, collects resources deferred by a producer that missed its stop deadline. Never waits.</summary>
+    bool TryCompleteShutdown() => true;
+
     /// <summary>Frames delivered to the writer so far (thread-safe read).</summary>
     long FramesProduced { get; }
 

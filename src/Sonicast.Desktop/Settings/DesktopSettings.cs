@@ -13,7 +13,7 @@ internal enum Appearance
 internal sealed record WindowPlacement(double Width = 1080, double Height = 765,
     int? X = null, int? Y = null, bool Maximized = false);
 
-internal sealed record OutputPreference(bool Selected = false, double Volume = 100, double? Delay = null);
+internal sealed record OutputPreference(bool Selected = false, double Volume = 100, double? Delay = null, string? Name = null);
 
 internal sealed record DesktopSettings
 {
@@ -24,6 +24,7 @@ internal sealed record DesktopSettings
     public double BufferMilliseconds { get; init; } = 60;
     public double MasterVolume { get; init; } = 20;
     public bool CloseToTray { get; init; }
+    public bool AutoReconnect { get; init; } = true;
     public string? ActiveProfile { get; init; }
     public WindowPlacement Window { get; init; } = new();
     public Dictionary<string, OutputPreference> Outputs { get; init; } = new(StringComparer.OrdinalIgnoreCase);

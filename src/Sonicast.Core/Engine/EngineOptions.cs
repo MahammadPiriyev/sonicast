@@ -18,6 +18,9 @@ public sealed record EngineOptions
     /// <summary>Opt-in to render to the native endpoint under process loopback (D-010).</summary>
     public bool AllowNative { get; init; }
 
+    /// <summary>Allows a host to start capture with zero initial sinks and attach outputs on the control thread.</summary>
+    public bool StartWithoutOutputs { get; init; }
+
     /// <summary>
     /// Broadcast ring length in seconds (bounded memory: channels × rate × seconds floats), in [0.5, 60]. A synchronized
     /// session grows the ring when needed so its worst-case delay budget fits (see

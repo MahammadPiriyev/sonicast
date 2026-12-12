@@ -4,6 +4,10 @@ _Last updated: 2026-12-12_
 
 ## Current phase
 
+**Phase 06 — Device lifecycle and recovery is in verification.** Desktop output changes now use a persistent capture session with independent output attachment and retirement. Windows notifications drive device discovery and bounded recovery. [Phase 06 report](phases/PHASE-06.md)
+
+## Phase 05 baseline
+
 **Phase 05 — Windows desktop implementation and non-audible validation complete.** The Avalonia app runs the existing Core and WASAPI paths for system and application capture. It adds live gain, metering, synchronization controls, calibration profiles, device discovery, diagnostics, local preferences and a tray. Debug and Release passed with warnings as errors. The Release suite passed 489 automated cases and 11 non-audible device cases. [Phase 05 report](phases/PHASE-05.md)
 
 The desktop now starts routing from the Connect button on an available output. Disconnect removes the route, and disconnecting the last output stops playback. The app restarts the shared session when its output set changes. The follow-up Release regression suite passed 491 automated cases. [Connect and disconnect](phases/PHASE-05.md#connect-and-disconnect)
@@ -60,4 +64,4 @@ First wired and Bluetooth checks were performed by ear. Acoustic measurements, A
 
 ## Next phase
 
-The remaining Phase 04 physical checks and desktop playback validation require the maintainer's approval for audible work. Phase 06 requires separate approval. [Roadmap](ROADMAP.md)
+The remaining Phase 04 physical checks are tracked separately from the Phase 06 lifecycle matrix. Phase 07 requires separate approval. [Roadmap](ROADMAP.md)

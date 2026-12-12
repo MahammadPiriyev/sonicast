@@ -66,7 +66,7 @@
             <StackPanel Spacing="4">
               <TextBlock Classes="display" Text="Overview" />
               <TextBlock Classes="help" Text="Choose a source, then connect an output to start listening." />
-              <TextBlock Text="{Binding SynchronizationStatus}" IsVisible="{Binding Running}"
+              <TextBlock Text="{Binding SynchronizationStatus}" IsVisible="{Binding Playing}"
                          Foreground="{DynamicResource Signal}" />
             </StackPanel>
             <Border Classes="panel">
@@ -93,7 +93,7 @@
                              Foreground="{DynamicResource Signal}" VerticalAlignment="Center"
                              AutomationProperties.Name="Capture peak level" />
                 </Grid>
-                <views:SignalMeter x:Name="Meter" Height="65" Level="{Binding Peak}" Active="{Binding Running}"
+                <views:SignalMeter x:Name="Meter" Height="65" Level="{Binding Peak}" Active="{Binding Playing}"
                                    SignalBrush="{DynamicResource Signal}" GridBrush="{DynamicResource Line}" />
               </StackPanel>
             </Border>
@@ -241,12 +241,16 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:OutputRow">
                   <Border Classes="rule">
-                    <Grid ColumnDefinitions="*,105" ColumnSpacing="12">
+                    <Grid ColumnDefinitions="*,Auto,105" ColumnSpacing="12">
                       <StackPanel Spacing="3">
                         <TextBlock Classes="label" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
                         <TextBlock Classes="help" Text="{Binding RouteDetail}" />
+                        <TextBlock Classes="help" Text="{Binding RouteError}" IsVisible="{Binding !!RouteError}" />
                       </StackPanel>
-                      <Button Grid.Column="1" Content="{Binding RouteAction}" Command="{Binding RouteCommand}"
+                      <Button Grid.Column="1" Content="Retry" Command="{Binding RetryCommand}"
+                              CommandParameter="{Binding}" AutomationProperties.Name="{Binding RetryActionName}"
+                              IsVisible="{Binding CanRetry}" VerticalAlignment="Center" />
+                      <Button Grid.Column="2" Content="{Binding RouteAction}" Command="{Binding RouteCommand}"
                               CommandParameter="{Binding}" AutomationProperties.Name="{Binding RouteActionName}"
                               HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalAlignment="Center" />
                     </Grid>
@@ -301,6 +305,7 @@
               <NumericUpDown Minimum="20" Maximum="1000" Increment="5" FormatString="0"
                              Value="{Binding BufferMilliseconds, Mode=TwoWay}" IsEnabled="{Binding CanConfigure}"
                              AutomationProperties.Name="Target buffer time in milliseconds" HorizontalAlignment="Left" MinWidth="142" />
+              <ToggleSwitch Content="Reconnect selected outputs automatically" IsChecked="{Binding AutoReconnect, Mode=TwoWay}" />
               <Button Content="Manage calibration profiles" Command="{Binding OpenCalibrationCommand}" />
             </StackPanel>
             <StackPanel Spacing="10">
@@ -321,10 +326,11 @@
         <StackPanel Spacing="7" MaxWidth="1036">
           <TextBlock Classes="alert" Text="{Binding Error}" IsVisible="{Binding HasError}" />
           <TextBlock Classes="alert" Text="{Binding SettingsWarning}" IsVisible="{Binding HasSettingsWarning}" />
-          <TextBlock Classes="help" Text="{Binding SessionNotice}" IsVisible="{Binding HasNotice}" />
+          <TextBlock Classes="help" Text="{Binding SessionNotice}" IsVisible="{Binding HasNotice}"
+                     AutomationProperties.LiveSetting="Polite" />
           <Grid ColumnDefinitions="*,Auto,112,42,Auto" ColumnSpacing="10">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <Ellipse Classes="status" Classes.playing="{Binding Running}" Width="7" Height="7" />
+              <Ellipse Classes="status" Classes.playing="{Binding Playing}" Width="7" Height="7" />
               <TextBlock Classes="label" Text="{Binding Status}" VerticalAlignment="Center" />
             </StackPanel>
             <TextBlock Grid.Column="1" Classes="help" Text="Master" VerticalAlignment="Center" />

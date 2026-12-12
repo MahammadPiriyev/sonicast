@@ -1,7 +1,7 @@
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Sonicast.Core.Endpoints;
-using Sonicast.Core.Rendering;
+using Sonicast.Desktop.Audio;
 using Sonicast.Desktop.Settings;
 
 namespace Sonicast.Desktop.ViewModels;
@@ -12,31 +12,30 @@ internal sealed partial class OutputRow : ObservableObject
     [ObservableProperty] private double _volume;
     [ObservableProperty] private double? _delay;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(RouteAction), nameof(RouteActionName))]
-    private bool _connected;
+    [NotifyPropertyChangedFor(nameof(RouteAction), nameof(RouteActionName), nameof(CanRetry))]
+    private bool _requested;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(RouteDetail))]
-    private string? _pendingStatus;
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(RouteDetail))]
-    private bool _connectionFailed;
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(RouteDetail))]
-    private string? _liveStatus;
+    [NotifyPropertyChangedFor(nameof(Connected), nameof(RouteDetail), nameof(CanRetry))]
+    private OutputLifecycle _lifecycle;
+    [ObservableProperty] private string? _routeError;
 
-    public OutputRow(EndpointInfo endpoint, OutputPreference preference, ICommand routeCommand)
+    public OutputRow(EndpointInfo endpoint, OutputPreference preference, ICommand routeCommand, ICommand retryCommand)
     {
         Endpoint = endpoint;
         RouteCommand = routeCommand;
+        RetryCommand = retryCommand;
         _volume = preference.Volume;
         _delay = preference.Delay;
-        _selected = Eligible && preference.Selected;
+        _selected = preference.Selected;
     }
 
-    public EndpointInfo Endpoint { get; }
+    public EndpointInfo Endpoint { get; private set; }
     public ICommand RouteCommand { get; }
+    public ICommand RetryCommand { get; }
     public string Name => Endpoint.FriendlyName;
-    public bool Eligible => Endpoint.State == EndpointState.Active && !Endpoint.IsNative;
+    public bool Eligible => Endpoint.State == EndpointState.Active && !Endpoint.IsNative && Lifecycle != OutputLifecycle.Protected;
+    public bool Connected => Lifecycle == OutputLifecycle.Active;
+    public bool CanRetry => Requested && Eligible && Lifecycle is OutputLifecycle.Available or OutputLifecycle.Failed;
     public string Transport => Endpoint.Transport switch
     {
         EndpointTransport.Usb => "USB",
@@ -45,25 +44,45 @@ internal sealed partial class OutputRow : ObservableObject
         EndpointTransport.Unknown => "Audio output",
         _ => Endpoint.Transport.ToString(),
     };
-    public string Availability => Endpoint.State != EndpointState.Active ? Endpoint.State.ToString() :
-        Endpoint.IsNative ? "Windows default" : "Available";
-    public string RouteAction => Connected ? "Disconnect" : "Connect";
+    public string RouteAction => Requested ? "Disconnect" : "Connect";
     public string RouteActionName => $"{RouteAction} {Name}";
-    public string RouteDetail => $"{Transport}  /  {PendingStatus ?? LiveStatus ?? RouteAvailability}";
+    public string RetryActionName => $"Retry connection to {Name}";
+    public string RouteDetail => $"{Transport}  /  {Status}";
 
-    private string RouteAvailability => !Eligible ? Availability : ConnectionFailed ? "Connection failed" : "Disconnected";
+    private string Status => Lifecycle switch
+    {
+        OutputLifecycle.Protected => "Windows default · Plays directly",
+        OutputLifecycle.Active => "Connected",
+        OutputLifecycle.Connecting => "Connecting…",
+        OutputLifecycle.Recovering => "Reconnecting…",
+        OutputLifecycle.Failed => "Connection failed",
+        OutputLifecycle.Disconnected when Requested => "Disconnected · Selected",
+        OutputLifecycle.Disconnected => "Disconnected",
+        _ => "Available",
+    };
+
     public override string ToString() => Name;
 
-    public void UpdateLive(EndpointSnapshot? snapshot, bool sessionActive)
+    public void UpdateEndpoint(EndpointInfo endpoint)
     {
-        Connected = sessionActive && snapshot?.State == PipelineState.Running;
-        LiveStatus = snapshot?.State switch
+        if (Endpoint == endpoint)
         {
-            PipelineState.Failed or PipelineState.Faulted => "Connection failed",
-            PipelineState.MutedNative when sessionActive => "Muted · Windows default",
-            PipelineState.Created or PipelineState.Ready when sessionActive => "Connecting…",
-            PipelineState.Running when Connected => "Connected",
-            _ => null,
-        };
+            return;
+        }
+
+        Endpoint = endpoint;
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(RouteActionName));
+        OnPropertyChanged(nameof(RetryActionName));
+        OnPropertyChanged(nameof(RouteDetail));
+        OnPropertyChanged(nameof(CanRetry));
+    }
+
+    public void UpdateRoute(OutputRoute? route, bool requested)
+    {
+        Requested = requested;
+        Lifecycle = route?.Lifecycle ?? (Endpoint.State != EndpointState.Active ? OutputLifecycle.Disconnected :
+            Endpoint.IsNative ? OutputLifecycle.Protected : requested ? OutputLifecycle.Connecting : OutputLifecycle.Available);
+        RouteError = route?.Error;
     }
 }

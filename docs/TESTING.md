@@ -293,6 +293,23 @@ dotnet $cli start --source tone --targets $a $b --amplitude 0.03 --duration 10 -
 4. Repeat system Mirror Mode as its own case: with AUX already the native output and AirPods a non-native target, run `dotnet $cli start --source process --targets $b --sync --duration 30 --stats 2` (assumes `$b` is AirPods). Use a low-volume local clip. Verify no double playback at AUX and that only native audio remains after stop. This **cannot** validate acoustic sync with native AUX. If an independent isolated source route already exists, use `--source "endpoint:${sourceIndex}"` with that ID excluded from targets, and verify no other audible source path before measuring.
 5. On an attended, low-level setup, run the chosen managed test for up to 60 minutes (`--duration 3600 --stats 30`), logging software snapshots and taking repeated acoustic measurements at start, mid-run and end. Do not equate a stable software queue with acoustic sync. Reconnects/codec changes require re-measurement. Stop on unexpectedly loud audio, repeated faults or feedback; do not enforce a claim of 5–10 ms without data.
 
+## Phase 06 lifecycle validation
+
+Run the standard solution commands first. Desktop lifecycle tests use synthetic capture and in-memory render sinks for dynamic attachment, notification-driven catalog changes, invalidation, retry budgets, source replacement, suspend/resume, native protection and resource retirement.
+
+For physical checks, apply HW-SAFE-00 first and ask the maintainer to perform each physical intervention. Select available managed outputs in the desktop Overview or Devices page. Use the existing Windows default as the native path and avoid deliberate system routing changes unless separately authorized. Keep start and stop times, endpoint counts, route-state transitions and audible observations. Keep personal device names and endpoint IDs out of committed results.
+
+| Check | Procedure | Result to record |
+|---|---|---|
+| Bluetooth, AUX and USB hot-plug | Unplug, power off or disconnect a selected non-default output. Reconnect it while the session is still armed. | Device state and recovery time. Report continuity only on a second managed output that was actually monitored. |
+| Dynamic output set | Connect and Disconnect an available output while another managed output plays. Repeat a few times. | The other output keeps playing; capture and its healthy render session keep their generation. |
+| All selected outputs absent | Remove the selected outputs and return them. | The desktop shows waiting and reconnects eligible selections. |
+| Default output change | Observe a change caused by a device transition, or have the maintainer perform an approved change. | The new native output plays directly and its managed stream is protected. |
+| Sleep and wake | With a selected route, the maintainer sleeps Windows and wakes it after a short interval. | Streams close on suspend and reopen on the same selected routes when Windows makes them available. |
+| Soak and cleanup | Keep two managed outputs running for at least 30 minutes with the maintainer present, then stop. | Playback length, route faults, buffer counters, working set and handles before playback and after stop. Record actual observations. |
+
+See the [Phase 06 report](phases/PHASE-06.md) for completed and pending cases.
+
 ## Phase 04 final physical validation (tests A–H, M)
 
 **Partly checked by ear.** The [Phase 04 report](phases/PHASE-04.md#physical-session-wired--bluetooth-by-ear) records tests A–C and the pending checks. Every step that plays sound needs the maintainer's explicit go-ahead. No microphone is used by Sonicast; a phone or external recorder is used only for measurement and nothing is stored by Sonicast.

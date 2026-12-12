@@ -28,6 +28,9 @@ public sealed class FakeAudioSource : IAudioSource
     /// <summary>When true, <see cref="Start"/> throws.</summary>
     public bool FailOnStart { get; set; }
 
+    /// <summary>Simulates resources awaiting the exit of a producer that missed its shutdown deadline.</summary>
+    public bool ShutdownPending { get; set; }
+
     /// <summary>Number of Initialize calls.</summary>
     public int InitializeCount => Volatile.Read(ref _initializeCount);
 
@@ -95,4 +98,7 @@ public sealed class FakeAudioSource : IAudioSource
         Interlocked.Increment(ref _disposeCount);
         _tone.Dispose();
     }
+
+    /// <inheritdoc />
+    public bool TryCompleteShutdown() => !ShutdownPending;
 }
