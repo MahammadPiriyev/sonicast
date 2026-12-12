@@ -3,9 +3,10 @@
 _Last updated: 2026-12-12_
 
 ## Current phase
-**Phase 03 — Production Core implemented in the cloud; Windows runtime and physical smoke pending.** See the [phase report](phases/PHASE-03.md) for the audit, benchmark methodology, software results and acceptance status.
+**Phase 04 — Opt-in synchronization implemented; physical acoustic validation pending.** See the [Phase 04 report](phases/PHASE-04.md).
 
 ## Completed
+- **Phase 03** — production Core on main at the phase baseline `7b61df8`; 279 Windows tests and maintainer-confirmed AirPods + AUX playback and system mirroring. Acoustic offset was audible but not measured.
 - **Phase 02B** — portable Core and separate WASAPI backend; historical 250-test Windows baseline with maintainer-confirmed Bluetooth/AUX playback, system capture and duplicate-free mirroring. [Report](phases/PHASE-02B.md)
 - **Phase 00** — initialization (`07ad667`).
 - **Phase 01** — research and feasibility, CONDITIONAL GO (`24bbec1`).
@@ -43,4 +44,4 @@ _Last updated: 2026-12-12_
 
 ## Next phase
 
-Verify Phase 03 Windows smoke and hosted CI before closing its release gate. Phase 04 requires separate approval. [Roadmap](ROADMAP.md)
+Verify Phase 04 on Windows, including the physical calibration/error and sustained drift measurements. Phase 05 requires separate approval. [Roadmap](ROADMAP.md)

@@ -9,8 +9,8 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 | 01 | Research and Feasibility | Complete — CONDITIONAL GO |
 | 02 | Windows Proof of Concept | Complete for the tested Bluetooth and AUX configuration ([PHASE-02.md](phases/PHASE-02.md)) |
 | 02B | Cross-platform architecture | Complete. Maintainer-confirmed Bluetooth/AUX, system capture, and duplicate-free mirroring. [Report](phases/PHASE-02B.md) |
-| 03 | Production Core Audio Engine | Implemented in cloud; Windows smoke and hosted CI pending ([report](phases/PHASE-03.md)) |
-| 04 | Synchronization and latency compensation | Planned |
+| 03 | Production Core Audio Engine | Main at the Phase 03 baseline, with Windows and maintainer playback validation ([report](phases/PHASE-03.md)) |
+| 04 | Synchronization and latency compensation | Software implemented; physical acoustic validation pending ([report](phases/PHASE-04.md)) |
 | 05 | Avalonia desktop UI | Planned |
 | 06 | Device lifecycle management | Planned |
 | 07 | Linux audio backend | Planned |
@@ -51,7 +51,7 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 - **Acceptance:** portable tests green; one failing endpoint does not stop the others; Windows smoke test passes. Software and hardware results are tracked separately.
 
 ## Phase 04 — Synchronization and latency compensation
-- **Objectives:** latency measurement, per-device delay buffers, clock drift correction (adaptive resampling), synchronization.
+- **Objectives:** opt-in software synchronization, per-device buffering, clock observations, adaptive drift correction and manual calibration.
 - **Acceptance:** measured (not estimated) inter-device offset reported with method; drift bounded over a 60-minute run. Measured vs estimated values clearly labelled.
 
 ## Phase 05 — Avalonia desktop UI

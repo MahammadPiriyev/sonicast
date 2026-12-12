@@ -266,3 +266,27 @@ dotnet run --project src/Sonicast.Cli -c Release --no-build -- start --source to
 Verify low-level tone on both outputs and final diagnostics after shutdown. Then run the three Phase 02B regression commands above for system capture, native-output exclusion and R1 rejection, following their separate default-output prerequisites. Do not use `--allow-native` to bypass the test. Repeat one safe start/stop, stopping early with Ctrl+C, and record any stalls, duplicate playback or cleanup warnings. These are this phase's hardware smoke checks, not an acoustic synchronization test.
 
 The dependency-free [synthetic benchmark harness](../tools/Sonicast.Core.Benchmarks/README.md) can be run separately. It uses no audio devices. On a constrained Linux executor where the MTP named pipe cannot be created, run the built portable xUnit executable directly: `dotnet tests/Sonicast.Core.Tests/bin/Release/net10.0/Sonicast.Core.Tests.dll`.
+
+## Phase 04 hardware validation
+
+**PENDING HUMAN.** Check the exact tested commit. Use two independently enumerated render endpoints, low device levels, and no in-ear devices for an initial tone. Do not change Windows routing, install drivers, or enable microphone capture as part of this procedure. Record only redacted diagnostics.
+
+```powershell
+dotnet restore Sonicast.slnx
+dotnet build Sonicast.slnx -c Release --no-restore -warnaserror
+dotnet test --project tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj -c Release --no-build
+dotnet test --project tests/Sonicast.Audio.Windows.Tests/Sonicast.Audio.Windows.Tests.csproj -c Release --no-build --filter-not-trait "Category=Hardware"
+dotnet test --project tests/Sonicast.Audio.Windows.Tests/Sonicast.Audio.Windows.Tests.csproj -c Release --no-build --filter-trait "Category=Hardware"
+$cli = 'src/Sonicast.Cli/bin/Release/net10.0-windows/sonicast.dll'
+dotnet $cli list
+$a = Read-Host 'First managed endpoint index'
+$b = Read-Host 'Second managed endpoint index'
+dotnet $cli start --source tone --targets $a $b --amplitude 0.03 --duration 10 --stats 2
+dotnet $cli start --source tone --targets $a $b --amplitude 0.03 --duration 10 --stats 2 --sync
+```
+
+1. Run the tone A/B without and with sync for AirPods + AUX, then separately try two Bluetooth devices, Bluetooth + USB, and mixed endpoints as availability allows. Neither signal nor hardware limits should be inferred from simulated counts. Confirm both are audible; record queue, correction, state and xrun changes.
+2. To measure relative acoustic delay with both outputs managed, manually record repeated low-volume transient bursts on a **shared-clock two-channel external recorder**, one microphone close to each output. Use the same placement and gain on each pass. Short tone onsets (`--duration 0.2`) or a repeatable click clip from an existing isolated source may be used; leave at least a second between transients and use at least 10 replicates. Detect each onset by a short-window envelope or cross-correlation, not raw tone phase. Use equal microphone distances or subtract path differences (~2.9 ms/m); measure recorder channel bias by feeding the same sound or swapping channels. Record sample rate, method, median signed skew, p95 absolute skew, maximum and uncertainty (event spread, recorder channel offset and placement). A single microphone picking up both devices cannot separate near-coincident arrivals reliably. See [NIST delay-measurement examples](https://nvlpubs.nist.gov/nistpubs/ir/2018/NIST.IR.8206.pdf).
+3. Delay the faster output by the measured signed difference in magnitude. Substitute the **measured value** in `dotnet $cli calibrate set --profile airpods-aux --endpoint $a --delay-ms 120 --uncertainty-ms 5` and retest using `dotnet $cli start --source tone --targets $a $b --sync --profile airpods-aux --amplitude 0.03 --duration 10 --stats 2`. Here `$a` must be the faster endpoint; `120` and `5` are examples, not measured offsets.
+4. Repeat system Mirror Mode as its own case: with AUX already the native output and AirPods a non-native target, run `dotnet $cli start --source process --targets $b --sync --duration 30 --stats 2` (assumes `$b` is AirPods). Use a low-volume local clip. Verify no double playback at AUX and that only native audio remains after stop. This **cannot** validate acoustic sync with native AUX. If an independent isolated source route already exists, use `--source "endpoint:${sourceIndex}"` with that ID excluded from targets, and verify no other audible source path before measuring.
+5. On an attended, low-level setup, run the chosen managed test for up to 60 minutes (`--duration 3600 --stats 30`), logging software snapshots and taking repeated acoustic measurements at start, mid-run and end. Do not equate a stable software queue with acoustic sync. Reconnects/codec changes require re-measurement. Stop on unexpectedly loud audio, repeated faults or feedback; do not enforce a claim of 5–10 ms without data.

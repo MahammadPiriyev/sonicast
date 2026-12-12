@@ -187,3 +187,11 @@ Silence non-finite input before gain/mixing, accumulate stereo downmix safely, a
 ## D-037 · 2026-12-12 · Accepted — Single-owner lifecycle and software timing observations
 
 A session starts once, cleans up partial startup, and contains endpoint and teardown faults separately. A watchdog tracks render progress, and native resources outliving a join deadline are not disposed underneath a live thread. Publish last capture position and host timestamp without tagging individual frames. Keep backend render clock observations separate from acoustic time, and take process metrics only on the control thread. [Phase 03 diagnostics](phases/PHASE-03.md#diagnostics-and-synchronization-preparation)
+
+## D-038 · 2026-12-12 · Accepted — Control queue fill, observe device clocks separately
+
+Use opt-in per-output slew-limited PI and cubic fractional ring reads. Preserve the integer legacy path. The portable actuator consumes source frames against each independently paced render callback, while a robust clock observer reports drift and observation age. No background clock or unbounded queue is introduced. This correction is not a general-purpose SRC or acoustic proof. [Research and limits](phases/PHASE-04.md#research-and-choices)
+
+## D-039 · 2026-12-12 · Accepted — Manual local calibration without changing system routing
+
+Keep manual, nonnegative per-output delay profiles local, validate the endpoint/format/configuration and expose uncertainty. Treat queue-size compensation as a fallback estimate. Preserve native Mirror Mode playback and never present it as controlled. Defer automatic mic measurement, driver installation and Managed Mode routing until separately authorized and validated. [Feasibility](phases/PHASE-04.md#mirror-mode-and-managed-mode-feasibility)
