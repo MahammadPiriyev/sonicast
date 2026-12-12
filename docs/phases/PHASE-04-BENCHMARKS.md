@@ -37,3 +37,58 @@ A **final paired 12 s paced** run with 64 silent synthetic sinks used injected c
 | Underruns, overruns, drops, faults, stop problems | 0 | 0 |
 
 The earlier paired 3 s sweep across all counts also reported no XRuns, drops or endpoint faults, but preceded the final controller integration. The 12 s run measures bounded sustained wall time, not a long soak or physical latency. Startup cost includes the fixed windows per endpoint; observed RSS/managed deltas include the harness and runtime and are not a leak test.
+
+## Phase 04 final — Windows measurements
+
+Windows 11 Pro (build 26300) laptop, .NET 10.0.405, Release, `DOTNET_TieredCompilation=0`, quiet machine. Synthetic sinks only; no audio device.
+
+**Limiter** (`--limiter`, 48 kHz stereo, 480-frame blocks, median of 3 trials, 0 bytes allocated):
+
+| Stage | ns per frame |
+|---|---:|
+| map + −1 dBFS clamp (before) | 3.66 |
+| map + limiter, signal below the ceiling | 14.90 |
+| map + limiter, signal 3 dB above the ceiling | 16.78 |
+
+At 48 kHz that is about 0.8 ms of CPU per second per endpoint, or roughly 5 % of one core for 64 endpoints.
+
+**Synchronization overhead** (3 s per paced scenario, compute median of 3 trials):
+
+| Endpoints | Sync | Compute frames/s | Batch p95 / p99 | Paced CPU (3 s) | Paced under/over/drop | Paced correction range |
+|---:|---|---:|---:|---:|---:|---:|
+| 8 | off | 278.3 M | 15 / 15 µs | 31 ms | 0/0/0 | — |
+| 8 | on | 60.9 M | 72 / 76 µs | 188 ms | 0/0/0 | −4931 … +3800 ppm |
+| 64 | off | 292.4 M | 109 / 202 µs | 562 ms | 0/0/0 | — |
+| 64 | on | 54.4 M | 812 / 1102 µs | 1391 ms | 0/0/0 | −684 … +4077 ppm |
+
+The 3 s paced window includes start-up convergence, so the correction range shows the initial slew towards ±5000 ppm, not steady-state drift. Sync at 64 endpoints still leaves about 17× compute headroom over 64 × 48 kHz. These are CPU figures, not device or acoustic latency.
+
+## Phase 04 final — virtual scenario matrix
+
+`Synchronization/SyncScenarioMatrixTests` runs the production ring, adaptive reader and synchronizer on independent virtual device clocks (±300 ppm, source −150/0/+150 ppm, 10 ms nominal callbacks with jitter), using the engine's own alignment plan. Skew is the spread of the source position presented by the live endpoints at the same instant. **Simulated, not hardware.**
+
+| Scenario | n | p50 | p95 | p99 | max (ms) | Lock | Under / Over |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| mixed | 2 | 0.062 | 0.210 | 0.240 | 0.280 | 100 % | 0/0 |
+| mixed | 3 | 0.119 | 0.260 | 0.311 | 0.345 | 100 % | 0/0 |
+| mixed | 5 | 0.164 | 0.276 | 0.322 | 0.433 | 100 % | 0/0 |
+| mixed | 8 | 0.204 | 0.303 | 0.345 | 0.362 | 100 % | 0/0 |
+| mixed | 10 | 0.205 | 0.332 | 0.403 | 0.447 | 100 % | 0/0 |
+| mixed | 32 | 0.280 | 0.388 | 0.456 | 0.497 | 100 % | 0/0 |
+| mixed | 64 | 0.314 | 0.415 | 0.470 | 0.503 | 100 % | 0/0 |
+| drift extremes, source +150 ppm | 7 | 0.190 | 0.293 | 0.330 | 0.391 | 100 % | 0/0 |
+| Bluetooth-like 8 ms callback jitter | 5 | 0.223 | 0.342 | 0.380 | 0.420 | 100 % | 0/0 |
+| wired 5 ms vs Bluetooth 250 ms (calibrated) | 2 | 0.076 | 0.211 | 0.305 | 0.355 | 100 % | 0/0 |
+| loopback silence 3 s | 5 | 0.159 | 0.274 | 0.315 | 0.358 | 100 % | 5/0 |
+| source jump 2.5 s | 5 | 0.144 | 0.242 | 0.276 | 0.313 | 100 % | 0/5 |
+| one endpoint stalls 1.8 s | 5 | 0.174 | 0.277 | 0.302 | 0.331 | 100 % | 0/1 |
+| two endpoints fail mid-run | 6 | 0.140 | 0.278 | 0.348 | 0.395 | 100 % | 0/0 |
+| manual 20 ms trim corrects a calibration error | 3 | 0.093 | 0.212 | 0.262 | 0.291 | 100 % | 0/0 |
+| low-latency, wired only | 3 | 0.012 | 0.132 | 0.151 | 0.158 | 100 % | 0/0 |
+| 65 virtual minutes, ±200 ppm | 3 | 0.116 | 0.240 | 0.301 | 0.400 | 100 % | 0/0 |
+
+Long run: maximum correction 627 ppm (limit 5000), quarterly mean skew within 0.1 ms (no accumulation). Video mode reported 316.00 ms against 315.98 ms modelled. Under/overruns in the table are the intended recoveries from the injected faults.
+
+Modelled limits, not covered by alignment:
+- Alignment uses each endpoint's device buffer, not its render request size. Two endpoints with equal buffers but 10 ms and 20 ms callback periods are offset by about 10 ms (characterised by a test). Shared mode normally uses one 10 ms period, so this matters mainly in low-latency mode with mixed periods.
+- An overrun is per reader. A source jump just below some readers' threshold (1.6 s in the model) leaves those readers slewing back at ≤ 5000 ppm for minutes while the others resync at once.

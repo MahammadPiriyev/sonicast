@@ -12,7 +12,7 @@ no telemetry, no kernel drivers (user-mode first).
 
 ## Status
 
-Phase 02B separates the portable audio engine from the Windows backend. The maintainer confirmed simultaneous Bluetooth and AUX playback, system-audio capture, and duplicate-free mirroring on the refactored build. Synchronization and multi-Bluetooth hardware validation remain pending. Windows is the supported audio platform. PipeWire on Linux and Core Audio on macOS are planned. [Phase 02B report](docs/phases/PHASE-02B.md)
+Phase 04 adds opt-in synchronization: drift correction, automatic and calibrated alignment, low-latency and video modes, per-application capture, and a latency breakdown with evidence labels. It is validated in software; acoustic synchronization on real devices has not been measured yet. Windows is the supported audio platform. PipeWire on Linux and Core Audio on macOS are planned. [Phase 04 report](docs/phases/PHASE-04.md)
 
 ## Build and run (prototype)
 
@@ -31,7 +31,7 @@ dotnet run --project src/Sonicast.Cli -c Release -- diagnose            # non-au
 
 **Mirror Mode** leaves application playback on its native output and copies eligible audio to selected endpoints. Use `--source process` to capture eligible system audio while excluding Sonicast's own process tree, or `--source endpoint:<e>` to capture one endpoint. Endpoint loopback always rejects its own source as a target. Process loopback rejects the native Console and Multimedia defaults as targets unless you explicitly accept doubled playback with `--allow-native`. The `tone` source generates a test signal. Select endpoints by list index, exact ID, or short-ID prefix.
 
-Synchronization and latency compensation are planned. A removed device's pipeline stops until restart. Multichannel capture is reduced to front left/right for stereo targets. For audible checks, follow the prerequisites and commands in the [hardware regression checklist](docs/TESTING.md#phase-02b-physical-regression).
+Add `--sync` to align managed outputs (`--mode synchronized|low-latency|video`), `--profile <name>` to apply a stored calibration, and `--source app:<pid|name>` to capture one application. Native playback in Mirror Mode cannot be delayed; for full alignment send the audio to an endpoint you do not listen to and capture that one ([calibration guide](docs/CALIBRATION.md), [Managed Mode](docs/research/MANAGED-MODE.md)). A removed device's pipeline stops until restart. Multichannel capture is reduced to front left/right for stereo targets. For audible checks, follow the prerequisites and commands in the [hardware regression checklist](docs/TESTING.md#phase-02b-physical-regression).
 
 ## Stack
 
@@ -60,6 +60,7 @@ Sonicast targets any number of **independently accessible Windows audio render e
 - [Progress](docs/PROGRESS.md)
 - [Decisions](docs/DECISIONS.md)
 - [Testing](docs/TESTING.md)
+- [Calibration](docs/CALIBRATION.md)
 
 ## License
 

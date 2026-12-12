@@ -195,3 +195,31 @@ Use opt-in per-output slew-limited PI and cubic fractional ring reads. Preserve 
 ## D-039 · 2026-12-12 · Accepted — Manual local calibration without changing system routing
 
 Keep manual, nonnegative per-output delay profiles local, validate the endpoint/format/configuration and expose uncertainty. Treat queue-size compensation as a fallback estimate. Preserve native Mirror Mode playback and never present it as controlled. Defer automatic mic measurement, driver installation and Managed Mode routing until separately authorized and validated. [Feasibility](phases/PHASE-04.md#mirror-mode-and-managed-mode-feasibility)
+
+## D-040 · 2026-12-12 · Accepted — Size the ring for the synchronized worst case
+
+One overrun threshold (`BroadcastRing.OverrunThresholdFrames`) is used for admission, controller targets and reads. Before start the engine sizes the ring for the largest admissible lag: max(target, 230 ms) + up to 1000 ms alignment/manual delay + 200 ms device buffer + 30 ms margin, capped at 60 s. An endpoint that still cannot fit is rejected before it opens a stream, so a reader never loops through overruns at runtime. Supersedes the "reject rather than grow" rule in D-039. [Phase 04](phases/PHASE-04.md#engine-delay-and-diagnostics)
+
+## D-041 · 2026-12-12 · Accepted — Look-ahead sample-peak limiter before the hard ceiling
+
+Replace the bare −1 dBFS clip as the primary ceiling with a channel-linked limiter: 1 ms fixed look-ahead (the same on every endpoint, so it does not change alignment), linear attack, 100 ms release, bit-exact below the ceiling. The hard clamp stays as a safety net. It limits sample peaks only, not true peaks. Supersedes the "no look-ahead" part of D-036.
+
+## D-042 · 2026-12-12 · Accepted — Synchronization modes
+
+`--mode synchronized` (default with `--sync`): align every managed endpoint to the slowest known presentation. `low-latency`: request the smallest safe shared-mode engine period (IAudioClient3, at least 3 ms) per endpoint, with fallback to the regular path, and a target of the largest device buffer + 20 ms; automatic alignment is capped at 20 ms. `video`: as synchronized, plus an advisory audio/video offset for a media player. Exclusive mode is not used. [Low-latency research](research/LOW-LATENCY-WASAPI.md)
+
+## D-043 · 2026-12-12 · Accepted — Alignment combines automatic, calibrated and manual terms
+
+Per endpoint: automatic offset = slowest known presentation − own (device buffer + OS stream latency + stored output latency), capped at 1000 ms; manual delay adds on top; the minimum is subtracted so the earliest endpoint gets zero. A manual delay on one endpoint no longer disables automatic alignment of the others.
+
+## D-044 · 2026-12-12 · Accepted — Latency stages carry evidence labels
+
+Each endpoint reports ring, resampler, limiter, sync offset, device buffer, OS stream, transport and acoustic stages labelled Measured, Estimated, Calibrated or Unobservable. A stored output latency is Calibrated only when the profile marks it as physically measured; user estimates stay Estimated. The A/V offset is never Measured. Zero latency is not claimed anywhere.
+
+## D-045 · 2026-12-12 · Accepted — Driverless Managed Mode through an isolated source endpoint
+
+Managed Mode uses only documented APIs: the user routes the chosen applications (or the default output) to an endpoint they do not listen to and mutes it; Sonicast captures that endpoint (endpoint loopback) or one application tree (process loopback INCLUDE, `--source app:`) and renders every audible copy itself. The undocumented per-app routing interface and an own virtual audio driver are not used; a driver needs separate approval. Whether the capture is pre- or post-mute/volume on a given device is a physical test (TESTING Test M). [Managed Mode research](research/MANAGED-MODE.md)
+
+## D-046 · 2026-12-12 · Accepted — A/V sync is an advisory offset
+
+Players compensate only for the latency of their own output. Sonicast cannot delay video, so in `video` mode it prints the presentation latency of the slowest managed endpoint for the user to apply in a player (mpv `--audio-delay`, negative value delays the video). Browser A/V correction would need a separate extension and is not built. [A/V research](research/AV-SYNC.md)

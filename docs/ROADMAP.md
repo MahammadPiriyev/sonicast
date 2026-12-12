@@ -10,7 +10,7 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 | 02 | Windows Proof of Concept | Complete for the tested Bluetooth and AUX configuration ([PHASE-02.md](phases/PHASE-02.md)) |
 | 02B | Cross-platform architecture | Complete. Maintainer-confirmed Bluetooth/AUX, system capture, and duplicate-free mirroring. [Report](phases/PHASE-02B.md) |
 | 03 | Production Core Audio Engine | Main at the Phase 03 baseline, with Windows and maintainer playback validation ([report](phases/PHASE-03.md)) |
-| 04 | Synchronization and latency compensation | Software implemented; physical acoustic validation pending ([report](phases/PHASE-04.md)) |
+| 04 | Synchronization and latency compensation | Software complete with automated validation; physical audio and A/V validation pending ([report](phases/PHASE-04.md)) |
 | 05 | Avalonia desktop UI | Planned |
 | 06 | Device lifecycle management | Planned |
 | 07 | Linux audio backend | Planned |

@@ -53,7 +53,7 @@ A future backend would need explicit opt-in, capability and permission checks, i
 
 ## Synchronization
 
-Phase 04 will evaluate delaying faster outputs to align with the slowest, per-endpoint calibration, and drift correction. Report measured acoustic values with the method and sample count alongside estimated software timing. [Synchronization research](research/SYNCHRONIZATION.md)
+Faster outputs are delayed to align with the slowest, with per-endpoint calibration and drift correction (see Phase 04 below). Report measured acoustic values with the method and sample count alongside estimated software timing. [Synchronization research](research/SYNCHRONIZATION.md)
 
 ## Phase 03 production hardening
 
@@ -64,3 +64,5 @@ The ring carries no per-frame timestamps. It now publishes the last completed bl
 ## Phase 04 synchronization
 
 Synchronization is opt-in. Each managed output observes its own backend render clock and follows a shared source-frame timeline through an independent fractional ring cursor. A bounded buffer-fill controller keeps latency near the configured target; sampled native timing is diagnostic, not an acoustic calibration. The producer does not wait on any endpoint. Manual delay profiles can compensate measured relative output lag without rewriting the captured stream. Native Mirror Mode playback is outside this controller. See [Phase 04](phases/PHASE-04.md).
+
+Per endpoint the output path is: fractional ring read → gain and channel map → 1 ms look-ahead sample-peak limiter → final −1 dBFS clamp → device. The ring is sized before start for the largest admissible synchronized lag, with one overrun threshold shared by admission, control and reads. Each endpoint reports latency stages with evidence labels (Measured, Estimated, Calibrated, Unobservable); `low-latency` mode asks the Windows backend for a reduced shared-mode engine period per endpoint and falls back to the regular stream. Driverless Managed Mode is a workflow, not a routing change: the user sends audio to a silent endpoint and Sonicast captures it (D-045).

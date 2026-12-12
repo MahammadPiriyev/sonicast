@@ -3,7 +3,16 @@
 _Last updated: 2026-12-12_
 
 ## Current phase
-**Phase 04 — Opt-in synchronization implemented; physical acoustic validation pending.** See the [Phase 04 report](phases/PHASE-04.md).
+**Phase 04 final — software complete and verified on Windows; physical audio and A/V validation pending.** See the [Phase 04 report](phases/PHASE-04.md).
+
+| Area | Status |
+|---|---|
+| Implementation | Complete (modes, alignment, calibration, latency breakdown, limiter, app source, review fixes) |
+| Automated validation | PASS — 455/455 ×3, hardware trait 10/10, 0 warnings |
+| Physical audio-to-audio sync | PENDING (manual) — [Tests A–D, F–H](TESTING.md#phase-04-final-physical-validation-tests-ah-m) |
+| Physical A/V sync | PENDING (manual) — Test E |
+| Managed Mode | Driverless workflow (D-045); physical check PENDING (manual) — Test M |
+| Unsupported | Delaying native Mirror Mode playback or video, browser A/V correction, in-app microphone calibration, exclusive mode |
 
 ## Completed
 - **Phase 03** — production Core on main at the phase baseline `7b61df8`; 279 Windows tests and maintainer-confirmed AirPods + AUX playback and system mirroring. Acoustic offset was audible but not measured.
@@ -44,4 +53,4 @@ _Last updated: 2026-12-12_
 
 ## Next phase
 
-Verify Phase 04 on Windows, including the physical calibration/error and sustained drift measurements. Phase 05 requires separate approval. [Roadmap](ROADMAP.md)
+Run the Phase 04 physical tests (A–H, M) with the maintainer's approval for audible playback, then decide on closing Phase 04. Phase 05 requires separate approval. [Roadmap](ROADMAP.md)
