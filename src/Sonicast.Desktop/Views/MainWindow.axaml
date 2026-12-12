@@ -1,0 +1,343 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Sonicast.Desktop.ViewModels"
+        xmlns:audio="using:Sonicast.Desktop.Audio"
+        xmlns:views="using:Sonicast.Desktop.Views"
+        x:Class="Sonicast.Desktop.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="Sonicast" Icon="/Assets/sonicast.ico"
+        Width="1080" Height="765" MinWidth="640" MinHeight="510"
+        WindowStartupLocation="CenterScreen">
+  <Grid ColumnDefinitions="188,*">
+    <Border Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
+      <Grid RowDefinitions="Auto,*" Margin="14,26,14,18">
+        <Grid ColumnDefinitions="36,*" Margin="7,0,0,24">
+          <Border Width="33" Height="33" CornerRadius="9" Background="{DynamicResource SignalWash}" HorizontalAlignment="Left">
+            <Path Data="{StaticResource Mark}" Stroke="{DynamicResource Signal}" StrokeThickness="1.7"
+                  StrokeLineCap="Round" Stretch="Uniform" Width="19" Height="21" />
+          </Border>
+          <TextBlock Grid.Column="1" Text="Sonicast" FontSize="20" FontWeight="SemiBold" LetterSpacing="-0.45"
+                     VerticalAlignment="Center" Margin="7,0,0,1" />
+        </Grid>
+        <ListBox x:Name="Navigation" Grid.Row="1" Classes="rail" SelectedIndex="{Binding Page, Mode=TwoWay}"
+                 VerticalAlignment="Top" AutomationProperties.Name="Pages">
+          <ListBoxItem AutomationProperties.Name="Overview">
+            <StackPanel Orientation="Horizontal" Spacing="11">
+              <Path Data="{StaticResource OverviewIcon}" Stroke="{Binding $parent[ListBoxItem].Foreground}" StrokeThickness="1.7"
+                    StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" Width="17" Height="17" />
+              <TextBlock Text="Overview" />
+            </StackPanel>
+          </ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="Synchronization">
+            <StackPanel Orientation="Horizontal" Spacing="11">
+              <Path Data="{StaticResource SyncIcon}" Stroke="{Binding $parent[ListBoxItem].Foreground}" StrokeThickness="1.7"
+                    StrokeLineCap="Round" Stretch="Uniform" Width="17" Height="17" />
+              <TextBlock Text="Synchronization" />
+            </StackPanel>
+          </ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="Devices">
+            <StackPanel Orientation="Horizontal" Spacing="11">
+              <Path Data="{StaticResource DevicesIcon}" Stroke="{Binding $parent[ListBoxItem].Foreground}" StrokeThickness="1.7"
+                    StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" Width="17" Height="17" />
+              <TextBlock Text="Devices" />
+            </StackPanel>
+          </ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="Diagnostics">
+            <StackPanel Orientation="Horizontal" Spacing="11">
+              <Path Data="{StaticResource DiagnosticsIcon}" Stroke="{Binding $parent[ListBoxItem].Foreground}" StrokeThickness="1.7"
+                    StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" Width="17" Height="17" />
+              <TextBlock Text="Diagnostics" />
+            </StackPanel>
+          </ListBoxItem>
+          <ListBoxItem AutomationProperties.Name="Settings">
+            <StackPanel Orientation="Horizontal" Spacing="11">
+              <Path Data="{StaticResource SettingsIcon}" Stroke="{Binding $parent[ListBoxItem].Foreground}" StrokeThickness="1.7"
+                    StrokeLineCap="Round" Stretch="Uniform" Width="17" Height="17" />
+              <TextBlock Text="Settings" />
+            </StackPanel>
+          </ListBoxItem>
+        </ListBox>
+      </Grid>
+    </Border>
+    <Grid Grid.Column="1" RowDefinitions="*,Auto">
+      <Grid>
+        <ScrollViewer IsVisible="{Binding ShowOverview}" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="23" Margin="32,27,32,30" MaxWidth="1020">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="display" Text="Overview" />
+              <TextBlock Classes="help" Text="Choose a source and send it to your output devices." />
+              <TextBlock Text="{Binding SynchronizationStatus}" IsVisible="{Binding Running}"
+                         Foreground="{DynamicResource Signal}" />
+            </StackPanel>
+            <Border Classes="panel">
+              <StackPanel Spacing="17">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <StackPanel Spacing="6">
+                    <TextBlock Classes="label" Text="Audio source" />
+                    <ComboBox ItemsSource="{Binding Sources}" SelectedItem="{Binding Source, Mode=TwoWay}"
+                              IsEnabled="{Binding CanConfigure}" AutomationProperties.Name="Audio source"
+                              HorizontalAlignment="Stretch">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="audio:ApplicationSource">
+                          <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Refresh" Command="{Binding RefreshCommand}" VerticalAlignment="Bottom"
+                          AutomationProperties.Name="Refresh sources and devices" />
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Classes="help" Text="Capture level" />
+                  <TextBlock Grid.Column="1" Text="{Binding LevelText}" FontFamily="Consolas" FontSize="12"
+                             Foreground="{DynamicResource Signal}" VerticalAlignment="Center"
+                             AutomationProperties.Name="Capture peak level" />
+                </Grid>
+                <views:SignalMeter x:Name="Meter" Height="65" Level="{Binding Peak}" Active="{Binding Running}"
+                                   SignalBrush="{DynamicResource Signal}" GridBrush="{DynamicResource Line}" />
+              </StackPanel>
+            </Border>
+            <StackPanel Spacing="9">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Classes="section" Text="Output devices" />
+                <TextBlock Grid.Column="1" Classes="help" Text="{Binding SelectedSummary}" VerticalAlignment="Center" />
+              </Grid>
+              <TextBlock Classes="help" Text="Looking for output devices…" IsVisible="{Binding Loading}" />
+              <TextBlock Classes="help" Text="No available mirror outputs. Connect a second device, then refresh."
+                         IsVisible="{Binding HasNoOutputs}" />
+              <ItemsControl ItemsSource="{Binding Outputs}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:OutputRow">
+                    <Border Classes="rule">
+                      <Grid ColumnDefinitions="*,138,39" ColumnSpacing="10">
+                        <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}" IsEnabled="{Binding CanSelect}"
+                                  AutomationProperties.Name="{Binding Name}" Padding="0" MinHeight="36"
+                                  HorizontalContentAlignment="Stretch">
+                          <StackPanel Spacing="2" Margin="8,0,0,0">
+                            <TextBlock Classes="label" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                            <TextBlock Classes="help" Text="{Binding RouteDetail}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                          </StackPanel>
+                        </CheckBox>
+                        <Slider Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+                                Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding Name, StringFormat='Volume for {0}'}"
+                                VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Classes="help" Text="{Binding Volume, StringFormat='{}{0:0}%'}"
+                                   TextAlignment="Right" VerticalAlignment="Center" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="help" Text="Windows default outputs continue playing directly and are protected from mirroring." />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+
+        <ScrollViewer IsVisible="{Binding ShowSynchronization}" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="23" Margin="32,27,32,30" MaxWidth="1020">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="display" Text="Synchronization" />
+              <TextBlock Classes="help" Text="Tune timing for Sonicast-managed outputs. Changes apply on the next Start." />
+            </StackPanel>
+            <Border Classes="panel">
+              <StackPanel Spacing="10">
+                <ToggleSwitch Content="Automatic synchronization" IsChecked="{Binding Synchronize, Mode=TwoWay}"
+                              IsEnabled="{Binding CanConfigure}" />
+                <ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode, Mode=TwoWay}"
+                          IsEnabled="{Binding CanTune}" AutomationProperties.Name="Synchronization mode"
+                          HorizontalAlignment="Left" MinWidth="190">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ModeChoice">
+                      <TextBlock Text="{Binding Label}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock Classes="help" Text="{Binding Mode.Description}" />
+                <TextBlock Text="{Binding SynchronizationStatus}" Foreground="{DynamicResource Signal}" />
+                <StackPanel IsVisible="{Binding ShowVideoOffset}" Spacing="5">
+                  <TextBlock Classes="label" Text="{Binding VideoOffset}" TextWrapping="Wrap" />
+                  <TextBlock Classes="help" Text="Apply the offset in a player that supports it. Original Windows playback stays outside Sonicast." />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+            <StackPanel Spacing="9">
+              <TextBlock Classes="section" Text="Manual delay" />
+              <TextBlock Classes="help" Text="Add delay to an output that plays early. Leave it blank to use the active profile or automatic timing." />
+              <TextBlock Classes="help" Text="Connect an available output to enter a delay." IsVisible="{Binding HasNoOutputs}" />
+              <ItemsControl ItemsSource="{Binding Outputs}" IsEnabled="{Binding CanTune}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:OutputRow">
+                    <Border Classes="rule">
+                      <Grid ColumnDefinitions="*,136,Auto" ColumnSpacing="10">
+                        <TextBlock Classes="label" Text="{Binding Name}" VerticalAlignment="Center" />
+                        <NumericUpDown Grid.Column="1" Minimum="0" Maximum="1000" Increment="1" FormatString="0.0"
+                                       PlaceholderText="Auto" Value="{Binding Delay, Mode=TwoWay}"
+                                       AutomationProperties.Name="{Binding Name, StringFormat='Delay in milliseconds for {0}'}" />
+                        <TextBlock Grid.Column="2" Classes="help" Text="ms" VerticalAlignment="Center" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+            <StackPanel Spacing="10">
+              <TextBlock Classes="section" Text="Calibration profiles" />
+              <TextBlock Classes="help" Text="Compare outputs using a familiar transient. Enter the added delay for the earlier output, then save and restart. You can also enter a separately observed output latency." />
+              <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8" IsEnabled="{Binding CanCalibrate}">
+                <ComboBox ItemsSource="{Binding ProfileNames}" SelectedItem="{Binding ActiveProfile, Mode=TwoWay}"
+                          PlaceholderText="No active profile" AutomationProperties.Name="Active calibration profile" Width="208" />
+                <Button Content="Clear active profile" Command="{Binding ClearProfileCommand}" />
+              </WrapPanel>
+              <Border Classes="panel" IsEnabled="{Binding CanCalibrate}">
+                <StackPanel Spacing="9">
+                  <TextBlock Classes="label" Text="Profile entry" />
+                  <TextBox Text="{Binding ProfileName, Mode=TwoWay}" PlaceholderText="Profile name (e.g. desk)"
+                           AutomationProperties.Name="Profile name" MaxLength="40" />
+                  <ComboBox ItemsSource="{Binding Outputs}" SelectedItem="{Binding CalibrationOutput, Mode=TwoWay}"
+                            PlaceholderText="Select an output" HorizontalAlignment="Stretch"
+                            AutomationProperties.Name="Calibration output">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:OutputRow">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <StackPanel Spacing="5">
+                      <TextBlock Classes="help" Text="Added delay (ms)" />
+                      <NumericUpDown Minimum="0" Maximum="1000" Increment="1" FormatString="0.0" Value="{Binding ProfileDelay, Mode=TwoWay}"
+                                     AutomationProperties.Name="Added delay in milliseconds" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Spacing="5">
+                      <TextBlock Classes="help" Text="Extra output latency (ms)" />
+                      <NumericUpDown Minimum="0" Maximum="1000" Increment="1" FormatString="0.0" Value="{Binding OutputLatency, Mode=TwoWay}"
+                                     PlaceholderText="Optional" AutomationProperties.Name="Extra output latency in milliseconds" />
+                    </StackPanel>
+                  </Grid>
+                  <CheckBox Content="Output latency came from a physical measurement" IsChecked="{Binding PhysicallyMeasured, Mode=TwoWay}" />
+                  <WrapPanel ItemSpacing="8" LineSpacing="8">
+                    <Button Classes="accent" Content="Save and apply" Command="{Binding SaveProfileCommand}" />
+                    <Button Content="Load entry" Command="{Binding LoadProfileEntryCommand}" />
+                    <Button Content="Remove entry" Command="{Binding RemoveProfileEntryCommand}" />
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+              <TextBlock Classes="help" Text="{Binding ProfileStatus}" IsVisible="{Binding HasProfileStatus}" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+
+        <ScrollViewer IsVisible="{Binding ShowDevices}" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="23" Margin="32,27,32,30" MaxWidth="1020">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="display" Text="Devices" />
+                <TextBlock Classes="help" Text="Windows playback endpoints and their Sonicast routing availability." />
+              </StackPanel>
+              <Button Grid.Column="1" Content="Refresh" Command="{Binding RefreshCommand}" VerticalAlignment="Center" />
+            </Grid>
+            <TextBlock Classes="help" Text="Looking for output devices…" IsVisible="{Binding Loading}" />
+            <TextBlock Classes="help" Text="Windows reported no output devices. Connect a device, then refresh." IsVisible="{Binding HasNoDevices}" />
+            <ItemsControl ItemsSource="{Binding Devices}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:OutputRow">
+                  <Border Classes="rule">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                      <StackPanel Spacing="3">
+                        <TextBlock Classes="label" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                        <TextBlock Classes="help" Text="{Binding Detail}" />
+                        <TextBlock Classes="help" Text="{Binding LiveStatus}" IsVisible="{Binding !!LiveStatus}" />
+                      </StackPanel>
+                      <CheckBox Grid.Column="1" IsChecked="{Binding Selected, Mode=TwoWay}" IsEnabled="{Binding CanSelect}"
+                                AutomationProperties.Name="{Binding Name, StringFormat='Select {0}'}" VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+
+        <ScrollViewer IsVisible="{Binding ShowDiagnostics}" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="23" Margin="32,27,32,30" MaxWidth="1020">
+            <StackPanel Spacing="4">
+              <TextBlock Classes="display" Text="Diagnostics" />
+              <TextBlock Classes="help" Text="SoftwareLocked describes queue and clock stability. Acoustic timing requires a physical measurement." />
+            </StackPanel>
+            <TextBlock Classes="help" Text="{Binding Processing}" />
+            <TextBlock Classes="help" Text="Start playback to inspect output timing and buffer health." IsVisible="{Binding HasNoDiagnostics}" />
+            <ItemsControl ItemsSource="{Binding Diagnostics}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:DiagnosticRow">
+                  <Border Classes="panel" Margin="0,0,0,12">
+                    <StackPanel Spacing="7">
+                      <TextBlock Classes="section" Text="{Binding Name}" />
+                      <TextBlock Text="{Binding State}" Foreground="{DynamicResource Signal}" TextWrapping="Wrap" />
+                      <TextBlock Classes="alert" Text="{Binding Error}" IsVisible="{Binding !!Error}" />
+                      <TextBlock Classes="help" Text="{Binding Drift}" />
+                      <TextBlock Classes="help" Text="{Binding Buffers}" />
+                      <TextBlock Classes="help" Text="{Binding Glitches}" />
+                      <TextBlock Classes="help" Text="{Binding Delay}" />
+                      <TextBlock Classes="label" Text="{Binding Presentation}" TextWrapping="Wrap" />
+                      <TextBlock Classes="help" Text="{Binding LatencyStages}" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+
+        <ScrollViewer IsVisible="{Binding ShowSettings}" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="23" Margin="32,27,32,30" MaxWidth="1020">
+            <TextBlock Classes="display" Text="Settings" />
+            <StackPanel Spacing="10">
+              <TextBlock Classes="section" Text="Appearance" />
+              <ComboBox ItemsSource="{Binding Appearances}" SelectedItem="{Binding Appearance, Mode=TwoWay}"
+                        AutomationProperties.Name="Theme" MinWidth="190" />
+            </StackPanel>
+            <StackPanel Spacing="10">
+              <TextBlock Classes="section" Text="Audio" />
+              <TextBlock Classes="help" Text="Target buffer time (ms). Applies on the next Start. Low Latency mode selects its own target." />
+              <NumericUpDown Minimum="20" Maximum="1000" Increment="5" FormatString="0"
+                             Value="{Binding BufferMilliseconds, Mode=TwoWay}" IsEnabled="{Binding CanConfigure}"
+                             AutomationProperties.Name="Target buffer time in milliseconds" HorizontalAlignment="Left" MinWidth="142" />
+              <Button Content="Manage calibration profiles" Command="{Binding OpenCalibrationCommand}" />
+            </StackPanel>
+            <StackPanel Spacing="10">
+              <TextBlock Classes="section" Text="Window" />
+              <ToggleSwitch Content="Keep Sonicast in the system tray when closed" IsChecked="{Binding CloseToTray, Mode=TwoWay}" />
+            </StackPanel>
+            <StackPanel Spacing="5">
+              <TextBlock Classes="section" Text="About" />
+              <TextBlock Text="{Binding Version}" />
+              <TextBlock Classes="help" Text="Local audio routing for Windows. Preferences and calibration profiles are stored on this computer." />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+
+      <Border Grid.Row="1" Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"
+              Padding="24,12">
+        <StackPanel Spacing="7" MaxWidth="1036">
+          <TextBlock Classes="alert" Text="{Binding Error}" IsVisible="{Binding HasError}" />
+          <TextBlock Classes="alert" Text="{Binding SettingsWarning}" IsVisible="{Binding HasSettingsWarning}" />
+          <TextBlock Classes="help" Text="{Binding SessionNotice}" IsVisible="{Binding HasNotice}" />
+          <Grid ColumnDefinitions="*,Auto,112,42,Auto" ColumnSpacing="10">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Ellipse Classes="status" Classes.playing="{Binding Running}" Width="7" Height="7" />
+              <TextBlock Classes="label" Text="{Binding Status}" VerticalAlignment="Center" />
+            </StackPanel>
+            <TextBlock Grid.Column="1" Classes="help" Text="Master" VerticalAlignment="Center" />
+            <Slider Grid.Column="2" Minimum="0" Maximum="100" Value="{Binding MasterVolume, Mode=TwoWay}"
+                    AutomationProperties.Name="Sonicast master volume" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="3" Classes="help" Text="{Binding MasterVolume, StringFormat='{}{0:0}%'}"
+                       TextAlignment="Right" VerticalAlignment="Center" />
+            <Button Grid.Column="4" Classes="accent play" Content="{Binding StartStopLabel}"
+                    Command="{Binding TogglePlaybackCommand}" VerticalAlignment="Center" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>

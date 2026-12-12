@@ -1,3 +1,4 @@
+using Sonicast.Audio.Windows;
 using Sonicast.Cli;
 using Sonicast.Cli.Commands;
 using Sonicast.Core.Audio;
@@ -57,7 +58,7 @@ public sealed class CalibrationTests : IDisposable
     public void InvalidProfilePathIsRejected(string name)
     {
         var store = new CalibrationStore(_root);
-        Assert.Throws<UsageException>(() => store.Read(name));
+        Assert.Throws<CalibrationException>(() => store.Read(name));
     }
 
     [Fact]
@@ -66,7 +67,7 @@ public sealed class CalibrationTests : IDisposable
         Directory.CreateDirectory(_root);
         File.WriteAllText(Path.Combine(_root, "profile-pair.json"), "{");
         var store = new CalibrationStore(_root);
-        Assert.Throws<UsageException>(() => store.Read("pair"));
+        Assert.Throws<CalibrationException>(() => store.Read("pair"));
         store.Reset("pair", null);
         Assert.Empty(store.Read("pair").Entries);
     }
@@ -137,9 +138,9 @@ public sealed class CalibrationTests : IDisposable
         var store = new CalibrationStore(_root);
         using (new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
         {
-            var ex = Assert.Throws<UsageException>(() => store.Set("pair", First, 10, null, Now));
+            var ex = Assert.Throws<CalibrationException>(() => store.Set("pair", First, 10, null, Now));
             Assert.Contains("locked", ex.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Throws<UsageException>(() => store.Reset("pair", null));
+            Assert.Throws<CalibrationException>(() => store.Reset("pair", null));
         }
 
         File.Delete(lockPath);
@@ -161,7 +162,7 @@ public sealed class CalibrationTests : IDisposable
                     store.Set("pair", e, 5, null, Now);
                     return;
                 }
-                catch (UsageException)
+                catch (CalibrationException)
                 {
                     Thread.Sleep(10);
                 }
@@ -179,9 +180,9 @@ public sealed class CalibrationTests : IDisposable
         // A directory where the profile file should be makes read, replace and delete fail with access/IO errors.
         Directory.CreateDirectory(Path.Combine(_root, "profile-pair.json"));
         var store = new CalibrationStore(_root);
-        Assert.Throws<UsageException>(() => store.Read("pair"));
-        Assert.Throws<UsageException>(() => store.Set("pair", First, 10, null, Now));
-        Assert.Throws<UsageException>(() => store.Reset("pair", null));
+        Assert.Throws<CalibrationException>(() => store.Read("pair"));
+        Assert.Throws<CalibrationException>(() => store.Set("pair", First, 10, null, Now));
+        Assert.Throws<CalibrationException>(() => store.Reset("pair", null));
     }
 
     [Fact]
@@ -191,7 +192,7 @@ public sealed class CalibrationTests : IDisposable
         var blocker = Path.Combine(_root, "file-in-the-way");
         File.WriteAllText(blocker, "x");
         var store = new CalibrationStore(Path.Combine(blocker, "sub"));
-        Assert.Throws<UsageException>(() => store.Set("pair", First, 10, null, Now));
+        Assert.Throws<CalibrationException>(() => store.Set("pair", First, 10, null, Now));
     }
 
     [Fact]
@@ -223,7 +224,7 @@ public sealed class CalibrationTests : IDisposable
     public void InvalidOutputLatencyIsRejected(double latency, string? kind)
     {
         var store = new CalibrationStore(_root);
-        Assert.Throws<UsageException>(() => store.Set("pair", First, 0, null, Now, latency, kind));
+        Assert.Throws<CalibrationException>(() => store.Set("pair", First, 0, null, Now, latency, kind));
     }
 
     [Fact]

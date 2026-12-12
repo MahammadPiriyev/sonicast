@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <ApplicationIcon>Assets\sonicast.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Sonicast.Core\Sonicast.Core.csproj" />
+    <ProjectReference Include="..\Sonicast.Audio.Windows\Sonicast.Audio.Windows.csproj" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <AvaloniaResource Include="Assets\**" />
+    <InternalsVisibleTo Include="Sonicast.Desktop.Tests" />
+  </ItemGroup>
+</Project>

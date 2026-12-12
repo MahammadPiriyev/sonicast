@@ -24,7 +24,7 @@ internal static class DiagnoseCommand
             throw new UsageException("'diagnose' takes no positional arguments.");
         }
 
-        using var instance = SingleInstance.TryAcquire();
+        using var instance = EngineSessionLease.TryAcquire();
         if (instance is null)
         {
             Console.Error.WriteLine("error: another Sonicast engine is running; do not run diagnose during start (rule R7).");

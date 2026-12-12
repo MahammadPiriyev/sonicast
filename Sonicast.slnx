@@ -3,9 +3,11 @@
     <Project Path="src/Sonicast.Core/Sonicast.Core.csproj" />
     <Project Path="src/Sonicast.Audio.Windows/Sonicast.Audio.Windows.csproj" />
     <Project Path="src/Sonicast.Cli/Sonicast.Cli.csproj" />
+    <Project Path="src/Sonicast.Desktop/Sonicast.Desktop.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj" />
     <Project Path="tests/Sonicast.Audio.Windows.Tests/Sonicast.Audio.Windows.Tests.csproj" />
+    <Project Path="tests/Sonicast.Desktop.Tests/Sonicast.Desktop.Tests.csproj" />
   </Folder>
 </Solution>

@@ -27,7 +27,7 @@ jobs:
       - run: dotnet test --project tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj -c Release --no-build --no-restore
 
   windows:
-    name: Windows backend and CLI
+    name: Windows backend, CLI and desktop
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
@@ -39,3 +39,4 @@ jobs:
       - run: dotnet restore Sonicast.slnx
       - run: dotnet build Sonicast.slnx -c Release --no-restore -warnaserror
       - run: dotnet test --project tests/Sonicast.Audio.Windows.Tests/Sonicast.Audio.Windows.Tests.csproj -c Release --no-build --no-restore --filter-not-trait "Category=Hardware"
+      - run: dotnet test --project tests/Sonicast.Desktop.Tests/Sonicast.Desktop.Tests.csproj -c Release --no-build --no-restore

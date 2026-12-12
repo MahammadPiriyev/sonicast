@@ -34,6 +34,7 @@ public sealed class EndpointPipeline : IDisposable
     private volatile bool _stopRequested;
     private volatile bool _muted;
     private volatile bool _realtimeSchedulingEnabled;
+    private float _requestedGain;
     private int _state = (int)PipelineState.Created;  // Volatile/Interlocked access only
     private string? _error;
     private long _framesDelivered;
@@ -67,6 +68,7 @@ public sealed class EndpointPipeline : IDisposable
         {
             throw new ArgumentOutOfRangeException(nameof(options), "Gain must be in [0, 1].");
         }
+        _requestedGain = options.Gain;
 
         if (options.WaitTimeoutMilliseconds <= 0 || options.StallFaultMilliseconds <= 0 ||
             options.TimingSampleMilliseconds <= 0 || options.TargetLatencyFrames <= 0)
@@ -77,6 +79,17 @@ public sealed class EndpointPipeline : IDisposable
 
     /// <summary>Exact endpoint ID.</summary>
     public string EndpointId => _endpointId;
+
+    /// <summary>Requests a normalized gain. The render thread ramps changes on its next audible block.</summary>
+    public void SetGain(float gain)
+    {
+        if (!(gain is >= 0f and <= 1f))
+        {
+            throw new ArgumentOutOfRangeException(nameof(gain));
+        }
+
+        Volatile.Write(ref _requestedGain, gain);
+    }
 
     /// <summary>Current state (thread-safe).</summary>
     public PipelineState State => (PipelineState)Volatile.Read(ref _state);
@@ -489,6 +502,7 @@ public sealed class EndpointPipeline : IDisposable
 
     private void RenderLoop()
     {
+        var appliedGain = Volatile.Read(ref _requestedGain);
         var reader = _reader!;
         var mapper = _mapper!;
         var limiter = _limiter!;
@@ -592,6 +606,7 @@ public sealed class EndpointPipeline : IDisposable
             }
             if (_muted)
             {
+                appliedGain = Volatile.Read(ref _requestedGain);
                 // Keep the limiter's fixed delay line flowing so unmuting never replays stale audio.
                 dst.Clear();
                 limiter.Process(dst, frames);
@@ -599,7 +614,18 @@ public sealed class EndpointPipeline : IDisposable
             }
             else
             {
-                mapper.Map(src, dst, frames, _options.Gain);
+                var gain = Volatile.Read(ref _requestedGain);
+                if (gain == appliedGain)
+                {
+                    mapper.Map(src, dst, frames, gain);
+                }
+                else
+                {
+                    mapper.Map(src, dst, frames, 1f);
+                    RampGain(dst, frames, dstChannels, appliedGain, gain);
+                    appliedGain = gain;
+                }
+
                 limiter.Process(dst, frames);
             }
 
@@ -632,6 +658,20 @@ public sealed class EndpointPipeline : IDisposable
                     PublishTiming(timing.DevicePositionFrames, timing.HostTimestamp);
                     sync?.Observe(timing, Stopwatch.GetTimestamp());
                 }
+            }
+        }
+    }
+
+    private static void RampGain(Span<float> samples, int frames, int channels, float from, float to)
+    {
+        var step = (to - from) / frames;
+        for (var frame = 0; frame < frames; frame++)
+        {
+            var gain = frame == frames - 1 ? to : from + step * (frame + 1);
+            var offset = frame * channels;
+            for (var channel = 0; channel < channels; channel++)
+            {
+                samples[offset + channel] *= gain;
             }
         }
     }

@@ -4,38 +4,53 @@ using System.Text.Json;
 using Sonicast.Core.Audio;
 using Sonicast.Core.Endpoints;
 
-namespace Sonicast.Cli;
+namespace Sonicast.Audio.Windows;
 
 /// <summary>
 /// Stores explicit added playback delays and optional user-supplied absolute output latencies (labelled measured or
 /// estimated); it never measures acoustic or transport delay itself.
 /// </summary>
-internal sealed class CalibrationStore(string directory)
+public sealed class CalibrationStore(string directory)
 {
+    /// <summary>Maximum supported delay, latency or uncertainty in milliseconds.</summary>
     public const double MaximumDelayMilliseconds = 1000;
     private const int Version = 1;
     private const int MaximumProfileBytes = 1024 * 1024;
     private static readonly TimeSpan MaximumAge = TimeSpan.FromDays(30);
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
+    /// <summary>Opens the shared calibration directory for this user.</summary>
     public static CalibrationStore ForCurrentUser()
     {
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (string.IsNullOrWhiteSpace(appData) || !Path.IsPathFullyQualified(appData))
         {
-            throw new UsageException("The per-user LocalApplicationData directory is not available.");
+            throw new CalibrationException("The per-user LocalApplicationData directory is not available.");
         }
 
         return new CalibrationStore(Path.Combine(appData, "Sonicast", "calibration"));
     }
 
+    /// <summary>Profile value for an output latency obtained through physical measurement.</summary>
     public const string EvidenceMeasured = "measured";
+    /// <summary>Profile value for a user-supplied output latency estimate.</summary>
     public const string EvidenceEstimated = "estimated";
 
+    /// <summary>Loads a named profile, or returns an empty profile when it has not been created.</summary>
     public CalibrationProfile Read(string name) => Guard(() => Load(ProfilePath(name)));
 
+    /// <summary>Lists the names of stored profiles in sorted order.</summary>
+    public IReadOnlyList<string> ListNames() => Guard<IReadOnlyList<string>>(() => Directory.Exists(directory)
+        ? Directory.EnumerateFiles(directory, "profile-*.json")
+            .Select(path => Path.GetFileNameWithoutExtension(path)["profile-".Length..])
+            .Where(ValidName)
+            .Order(StringComparer.OrdinalIgnoreCase).ToArray()
+        : []);
+
+    /// <summary>Checks whether the latency evidence can be stored in a profile.</summary>
     public static bool ValidEvidence(string? kind) => kind is EvidenceMeasured or EvidenceEstimated;
 
+    /// <summary>Stores or replaces one endpoint entry using its current format and transport.</summary>
     public void Set(
         string name,
         EndpointInfo endpoint,
@@ -45,26 +60,26 @@ internal sealed class CalibrationStore(string directory)
         double? outputLatencyMs = null,
         string? outputLatencyEvidence = null)
     {
-        var format = endpoint.MixFormat ?? throw new UsageException("The endpoint must report its current mix format before calibration.");
+        var format = endpoint.MixFormat ?? throw new CalibrationException("The endpoint must report its current mix format before calibration.");
         if (endpoint.State != EndpointState.Active)
         {
-            throw new UsageException("Only an active endpoint can be calibrated.");
+            throw new CalibrationException("Only an active endpoint can be calibrated.");
         }
 
         if (!ValidDelay(delayMs) || (uncertaintyMs is { } u && !ValidDelay(u)))
         {
-            throw new UsageException("Delay and uncertainty must be between 0 and 1000 ms.");
+            throw new CalibrationException("Delay and uncertainty must be between 0 and 1000 ms.");
         }
 
         if (outputLatencyMs is { } latency && !ValidDelay(latency))
         {
-            throw new UsageException("Output latency must be between 0 and 1000 ms.");
+            throw new CalibrationException("Output latency must be between 0 and 1000 ms.");
         }
 
         if ((outputLatencyMs is null) != (outputLatencyEvidence is null) ||
             (outputLatencyEvidence is not null && !ValidEvidence(outputLatencyEvidence)))
         {
-            throw new UsageException("Output latency needs an evidence kind of 'measured' or 'estimated'.");
+            throw new CalibrationException("Output latency needs an evidence kind of 'measured' or 'estimated'.");
         }
 
         var key = Key(endpoint.Id);
@@ -81,6 +96,7 @@ internal sealed class CalibrationStore(string directory)
         });
     }
 
+    /// <summary>Removes one endpoint entry, or the whole profile when no endpoint ID is supplied.</summary>
     public void Reset(string name, string? endpointId)
     {
         var path = ProfilePath(name);
@@ -126,20 +142,22 @@ internal sealed class CalibrationStore(string directory)
         }
         catch (UnauthorizedAccessException)
         {
-            throw new UsageException("The calibration profile storage is not accessible (permission denied). Check access to the per-user Sonicast calibration directory.");
+            throw new CalibrationException("The calibration profile storage is not accessible (permission denied). Check access to the per-user Sonicast calibration directory.");
         }
         catch (IOException)
         {
-            throw new UsageException("The calibration profile could not be read or written (file system error). Retry, or reset the profile.");
+            throw new CalibrationException("The calibration profile could not be read or written (file system error). Retry, or reset the profile.");
         }
     }
 
+    /// <summary>Validates a finite value against the profile's nonnegative millisecond range.</summary>
     public static bool ValidDelay(double value) => value is >= 0 and <= MaximumDelayMilliseconds;
 
-    // Opaque exact ID is stable within an endpoint installation. Avoid persisting device names or full IDs.
+    /// <summary>Hashes an opaque endpoint ID for storage without persisting the device name or full ID.</summary>
     public static string Key(string endpointId) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(endpointId.ToUpperInvariant())));
 
+    /// <summary>Returns why an entry is no longer applicable to this endpoint, or null when it still matches.</summary>
     public static string? InvalidReason(CalibrationEntry entry, EndpointInfo endpoint, DateTimeOffset now)
     {
         if (endpoint.State != EndpointState.Active)
@@ -162,13 +180,16 @@ internal sealed class CalibrationStore(string directory)
 
     private string ProfilePath(string name)
     {
-        if (name.Length is < 1 or > 40 || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
+        if (!ValidName(name))
         {
-            throw new UsageException("Profile name must be 1–40 ASCII letters, digits, hyphens or underscores.");
+            throw new CalibrationException("Profile name must be 1–40 ASCII letters, digits, hyphens or underscores.");
         }
 
         return Path.Combine(directory, "profile-" + name.ToLowerInvariant() + ".json");
     }
+
+    private static bool ValidName(string name) => name.Length is >= 1 and <= 40 &&
+        name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     /// <summary>
     /// Exclusive advisory lock held for the duration of a write. The lock file is opened with DeleteOnClose, so it
@@ -196,8 +217,8 @@ internal sealed class CalibrationStore(string directory)
                 }
 
                 throw ex is IOException
-                    ? new UsageException("The calibration profile is currently locked. Retry once the other operation ends.")
-                    : new UsageException("The calibration profile could not be locked (permission denied or another operation is finishing). Retry.");
+                    ? new CalibrationException("The calibration profile is currently locked. Retry once the other operation ends.")
+                    : new CalibrationException("The calibration profile could not be locked (permission denied or another operation is finishing). Retry.");
             }
         }
     }
@@ -210,14 +231,14 @@ internal sealed class CalibrationStore(string directory)
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             if (stream.Length > MaximumProfileBytes)
             {
-                throw new UsageException("Calibration profile exceeds the supported size.");
+                throw new CalibrationException("Calibration profile exceeds the supported size.");
             }
 
             var profile = JsonSerializer.Deserialize<CalibrationProfile>(stream, Json);
             if (profile is null || profile.Version != Version || profile.Entries is null ||
                 profile.Entries.Any(pair => !ValidKey(pair.Key) || !ValidEntry(pair.Value)))
             {
-                throw new UsageException("Calibration profile is invalid. Reset it or choose another profile.");
+                throw new CalibrationException("Calibration profile is invalid. Reset it or choose another profile.");
             }
 
             return profile;
@@ -232,7 +253,7 @@ internal sealed class CalibrationStore(string directory)
         }
         catch (JsonException)
         {
-            throw new UsageException("Calibration profile is unreadable. Reset it or choose another profile.");
+            throw new CalibrationException("Calibration profile is unreadable. Reset it or choose another profile.");
         }
     }
 
@@ -255,7 +276,7 @@ internal sealed class CalibrationStore(string directory)
         var bytes = JsonSerializer.SerializeToUtf8Bytes(profile, Json);
         if (bytes.Length > MaximumProfileBytes)
         {
-            throw new UsageException("Calibration profile exceeds the supported size.");
+            throw new CalibrationException("Calibration profile exceeds the supported size.");
         }
 
         var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -276,9 +297,11 @@ internal sealed class CalibrationStore(string directory)
     }
 }
 
-internal sealed record CalibrationProfile(int Version, Dictionary<string, CalibrationEntry> Entries);
+/// <summary>A versioned calibration profile indexed by hashed endpoint ID.</summary>
+public sealed record CalibrationProfile(int Version, Dictionary<string, CalibrationEntry> Entries);
 
-internal sealed record CalibrationEntry(
+/// <summary>A user-supplied delay and optional latency for one version of an endpoint configuration.</summary>
+public sealed record CalibrationEntry(
     double DelayMilliseconds,
     double? UncertaintyMilliseconds,
     DateTimeOffset CalibratedAtUtc,
@@ -286,3 +309,6 @@ internal sealed record CalibrationEntry(
     EndpointTransport Transport,
     double? OutputLatencyMilliseconds = null,
     string? OutputLatencyEvidence = null);
+
+/// <summary>Reports a calibration profile validation or storage error to either host.</summary>
+public sealed class CalibrationException(string message) : Exception(message);

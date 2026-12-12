@@ -1,24 +1,27 @@
-namespace Sonicast.Cli;
+namespace Sonicast.Audio.Windows;
 
 /// <summary>
 /// Rule R7: only one Sonicast engine (start/diagnose capture) per user session, so one instance never captures
-/// another instance's output.
+/// another instance's output. Acquire and dispose on the same control thread.
 /// </summary>
-internal sealed class SingleInstance : IDisposable
+public sealed class EngineSessionLease : IDisposable
 {
     private const string MutexName = @"Local\Sonicast.Engine.v1";
     private readonly Mutex _mutex;   // owned
     private bool _held;
 
-    private SingleInstance(Mutex mutex, bool held)
+    private EngineSessionLease(Mutex mutex, bool held)
     {
         _mutex = mutex;
         _held = held;
     }
 
-    public static SingleInstance? TryAcquire()
+    /// <summary>Acquires the engine lease for this Windows session, or returns null if it is held.</summary>
+    public static EngineSessionLease? TryAcquire() => TryAcquire(MutexName);
+
+    internal static EngineSessionLease? TryAcquire(string name)
     {
-        var mutex = new Mutex(false, MutexName);
+        var mutex = new Mutex(false, name);
         bool acquired;
         try
         {
@@ -28,6 +31,11 @@ internal sealed class SingleInstance : IDisposable
         {
             acquired = true; // previous instance crashed; ownership transfers to us
         }
+        catch
+        {
+            mutex.Dispose();
+            throw;
+        }
 
         if (!acquired)
         {
@@ -35,9 +43,10 @@ internal sealed class SingleInstance : IDisposable
             return null;
         }
 
-        return new SingleInstance(mutex, true);
+        return new EngineSessionLease(mutex, true);
     }
 
+    /// <inheritdoc />
     public void Dispose()
     {
         if (_held)

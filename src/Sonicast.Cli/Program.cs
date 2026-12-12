@@ -23,7 +23,7 @@ internal static class Program
                 _ => throw new UsageException($"Unknown command '{parsed.Command}'."),
             };
         }
-        catch (UsageException ex)
+        catch (Exception ex) when (ex is UsageException or CalibrationException)
         {
             Console.Error.WriteLine("error: " + ex.Message);
             Console.Error.WriteLine("Run 'sonicast help' for usage.");

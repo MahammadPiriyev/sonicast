@@ -8,5 +8,6 @@
     <PackageReference Include="NAudio.Core" />
     <PackageReference Include="NAudio.Wasapi" />
     <InternalsVisibleTo Include="Sonicast.Audio.Windows.Tests" />
+    <InternalsVisibleTo Include="Sonicast.Desktop.Tests" />
   </ItemGroup>
 </Project>

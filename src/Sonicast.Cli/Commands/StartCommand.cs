@@ -183,7 +183,7 @@ internal static class StartCommand
             }
         }
 
-        using var instance = SingleInstance.TryAcquire();
+        using var instance = EngineSessionLease.TryAcquire();
         if (instance is null)
         {
             Console.Error.WriteLine("error: another Sonicast engine is already running in this session (rule R7).");
