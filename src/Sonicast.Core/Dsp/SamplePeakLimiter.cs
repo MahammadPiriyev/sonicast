@@ -242,10 +242,18 @@ public sealed class SamplePeakLimiter
     }
 
     // Monotonic deque: front holds the minimum required gain of the last L + 1 frames.
+    // Expire entries that leave the window BEFORE appending: the window holds at most L + 1 indices, so after
+    // expiry at most L remain and the append always fits the L + 1 slots.
     private double PushMinimum(double value)
     {
         long index = _frameIndex;
         int capacity = _window;
+        while (_minCount > 0 && _minIndices[_minHead] <= index - capacity)
+        {
+            _minHead = _minHead + 1 == capacity ? 0 : _minHead + 1;
+            _minCount--;
+        }
+
         while (_minCount > 0)
         {
             int back = _minHead + _minCount - 1;
@@ -271,12 +279,6 @@ public sealed class SamplePeakLimiter
         _minValues[tail] = value;
         _minIndices[tail] = index;
         _minCount++;
-        while (_minIndices[_minHead] <= index - capacity)
-        {
-            _minHead = _minHead + 1 == capacity ? 0 : _minHead + 1;
-            _minCount--;
-        }
-
         return _minValues[_minHead];
     }
 }

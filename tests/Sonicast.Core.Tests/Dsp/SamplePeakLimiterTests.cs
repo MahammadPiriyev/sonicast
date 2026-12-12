@@ -52,6 +52,8 @@ public sealed class SamplePeakLimiterTests
     [InlineData("impulses")]
     [InlineData("extreme")]
     [InlineData("alternating-channels")]
+    [InlineData("sub-bass-0dbfs")]
+    [InlineData("falling-ramp")]
     public void SamplePeakNeverExceedsCeilingAndLimiterNotClampDoesTheWork(string kind)
     {
         const int channels = 2;
@@ -67,6 +69,10 @@ public sealed class SamplePeakLimiterTests
                     "full-scale-square" => (f / 24) % 2 == 0 ? 1f : -1f,
                     "impulses" => f % 997 == 0 ? (c == 0 ? 4f : -2.5f) : 0.05f,
                     "extreme" => f % 3 == 0 ? float.MaxValue : -1e20f,
+                    // Long monotonic runs above the ceiling: required gain rises every frame for far longer
+                    // than the lookahead window (regression: sliding-minimum queue overflow).
+                    "sub-bass-0dbfs" => (float)Math.Sin(2 * Math.PI * 40 * f / Rate),
+                    "falling-ramp" => (float)(2.0 - (1.1 * (f % 500) / 500.0)),
                     _ => (f + c) % 2 == 0 ? 3f : 0.2f,
                 };
             }
