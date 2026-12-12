@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Core (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: dotnet restore tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj
+      - run: dotnet build tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj -c Release --no-restore -warnaserror
+      - run: dotnet test --project tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj -c Release --no-build --no-restore
+
+  windows:
+    name: Windows backend and CLI
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: dotnet restore Sonicast.slnx
+      - run: dotnet build Sonicast.slnx -c Release --no-restore -warnaserror
+      - run: dotnet test --project tests/Sonicast.Audio.Windows.Tests/Sonicast.Audio.Windows.Tests.csproj -c Release --no-build --no-restore --filter-not-trait "Category=Hardware"
