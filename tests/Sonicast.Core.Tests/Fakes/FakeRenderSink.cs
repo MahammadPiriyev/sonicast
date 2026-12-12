@@ -55,6 +55,7 @@ public sealed class FakeRenderSink : IRenderSink
     private int _startCount;
     private int _stopCount;
     private int _disposeCount;
+    private int _open;
 
     /// <summary>Creates a fake sink.</summary>
     /// <param name="endpointId">Exact endpoint ID (should start with <c>fake:</c>).</param>
@@ -80,6 +81,18 @@ public sealed class FakeRenderSink : IRenderSink
 
     /// <summary>When true, <see cref="Initialize"/> throws (endpoint unavailable).</summary>
     public bool FailOnInitialize { get; set; }
+
+    /// <summary>
+    /// When true, <see cref="Initialize"/> acquires its simulated stream (<see cref="IsOpen"/>) and then throws,
+    /// modelling a partial initialization failure that leaves a resource to release.
+    /// </summary>
+    public bool FailAfterOpenOnInitialize { get; set; }
+
+    /// <summary>True between a (possibly partial) <see cref="Initialize"/> and <see cref="Dispose"/>.</summary>
+    public bool IsOpen => Volatile.Read(ref _open) != 0;
+
+    /// <summary>OS stream latency to report (Estimated in the engine), or null.</summary>
+    public double? StreamLatency { get; set; }
 
     /// <summary>Optional callback to observe render-thread preparation in lifecycle tests.</summary>
     public Func<bool>? OnPrepareRenderThread { get; set; }
@@ -112,7 +125,7 @@ public sealed class FakeRenderSink : IRenderSink
     public int BufferFrames => _bufferFrames;
 
     /// <inheritdoc />
-    public double? StreamLatencyMilliseconds => null;
+    public double? StreamLatencyMilliseconds => StreamLatency;
 
     /// <summary>Number of Initialize calls.</summary>
     public int InitializeCount => Volatile.Read(ref _initializeCount);
@@ -185,6 +198,12 @@ public sealed class FakeRenderSink : IRenderSink
         if (FailOnInitialize)
         {
             throw new InvalidOperationException("Fake endpoint is unavailable (FailOnInitialize).");
+        }
+
+        Volatile.Write(ref _open, 1);
+        if (FailAfterOpenOnInitialize)
+        {
+            throw new InvalidOperationException("Fake endpoint failed after opening its stream (FailAfterOpenOnInitialize).");
         }
 
         _format = new AudioFormat(ReportedSampleRateOverride ?? sampleRate, _channels, SampleType.Float, 32, _channelMask);
@@ -317,6 +336,7 @@ public sealed class FakeRenderSink : IRenderSink
     public void Dispose()
     {
         Interlocked.Increment(ref _disposeCount);
+        Volatile.Write(ref _open, 0);
         _release.Set();
     }
 

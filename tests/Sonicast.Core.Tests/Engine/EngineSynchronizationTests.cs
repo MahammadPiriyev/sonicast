@@ -63,21 +63,43 @@ public sealed class EngineSynchronizationTests
     }
 
     [Fact]
-    public void TooMuchDelayRejectsOneTargetWithoutGrowingRingOrStoppingOtherOutput()
+    public void MaximumManualDelaySizesTheRingInsteadOfFailingAtRuntime()
     {
-        using var rig = new EngineRig(2, new EngineOptions
+        // Review M1: a 1000 ms delay with a 0.5 s ring used to be accepted up to the old limit and then overrun.
+        // The ring is now sized from the options so the bounded worst case always fits before anything starts.
+        var options = new EngineOptions
         {
             Synchronize = true,
             RingSeconds = 0.5,
             EndpointDelayMilliseconds = new Dictionary<string, double> { [EngineRig.Id(0)] = 1000 },
-        });
+        };
+        using var rig = new EngineRig(2, options);
         Assert.Equal(EngineStartResult.Started, rig.Start());
         rig.WaitAllAudible([rig.Sinks[1]]);
         var snapshot = rig.Engine!.GetSnapshot();
-        Assert.Equal(24_000, snapshot.RingCapacityFrames);
+        Assert.Equal(SonicastEngine.RingCapacityFrames(options, 48_000), snapshot.RingCapacityFrames);
+        Assert.True(snapshot.RingCapacityFrames > 24_000);
+        Assert.All(snapshot.Endpoints, endpoint => Assert.Equal(PipelineState.Running, endpoint.State));
+        Assert.Equal(48_000, snapshot.Endpoints[0].TargetLatencyFrames - snapshot.Endpoints[1].TargetLatencyFrames);
+    }
+
+    [Fact]
+    public void DeviceBufferBeyondRingHeadroomRejectsOneTargetWithoutGrowingRingOrStoppingOtherOutput()
+    {
+        var options = new EngineOptions { Synchronize = true, RingSeconds = 0.5 };
+        using var rig = new EngineRig(0, options);
+        rig.Sinks.Add(new FakeRenderSink(EngineRig.Id(0), bufferFrames: 72_000));
+        rig.Sinks.Add(new FakeRenderSink(EngineRig.Id(1)));
+        Assert.Equal(EngineStartResult.Started, rig.Start());
+        rig.WaitAllAudible([rig.Sinks[1]]);
+        var snapshot = rig.Engine!.GetSnapshot();
+        Assert.Equal(SonicastEngine.RingCapacityFrames(options, 48_000), snapshot.RingCapacityFrames);
         Assert.Equal(PipelineState.Failed, snapshot.Endpoints[0].State);
-        Assert.Contains("ring capacity", snapshot.Endpoints[0].Error);
+        Assert.Contains("ring headroom", snapshot.Endpoints[0].Error);
+        Assert.Contains("device buffer 1500.0 ms", snapshot.Endpoints[0].Error);
+        Assert.Equal(1, rig.Sinks[0].DisposeCount); // released at rejection, not at session end (review L2)
         Assert.Equal(PipelineState.Running, snapshot.Endpoints[1].State);
+        Assert.Equal(0, snapshot.Endpoints[1].SyncAddedDelayMilliseconds);
     }
 
     [Fact]

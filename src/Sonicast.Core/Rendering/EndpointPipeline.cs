@@ -2,24 +2,29 @@ using System.Diagnostics;
 using Sonicast.Core.Audio;
 using Sonicast.Core.Buffers;
 using Sonicast.Core.Diagnostics;
+using Sonicast.Core.Dsp;
 using Sonicast.Core.Synchronization;
 
 namespace Sonicast.Core.Rendering;
 
 /// <summary>
-/// One independent render pipeline: ring reader → channel map + gain + clamp → render sink, on its own thread.
+/// One independent render pipeline: ring reader → channel map + gain → sample-peak limiter (−1 dBFS, fixed look-ahead
+/// delay) → final clamp → render sink, on its own thread.
 /// Any exception is contained here (state <see cref="PipelineState.Faulted"/>); it never reaches the capture
 /// or other pipelines. The steady-state loop performs no allocations, locks, or logging.
 /// Call initialization, start, diagnostics and disposal on the owning control thread.
 /// </summary>
 public sealed class EndpointPipeline : IDisposable
 {
-    private readonly IRenderSink _sink;               // owned: disposed in Dispose
+    private readonly IRenderSink _sink;               // owned: disposed in Dispose or ReleaseDevice
+    private readonly string _endpointId;
     private readonly BroadcastRing _ring;             // not owned
     private readonly PipelineOptions _options;
     private DriftEstimator? _drift;                   // control-thread only; created lazily
     private RingReader? _reader;
     private ChannelMapper? _mapper;
+    private SamplePeakLimiter? _limiter;              // render thread only after Start
+    private double? _calibratedOutputLatencyMs;
     private AudioFormat? _renderFormat;
     private double? _estimatedStreamLatencyMs;
     private float[] _readScratch = [];
@@ -48,6 +53,7 @@ public sealed class EndpointPipeline : IDisposable
     private EndpointSynchronizer? _synchronizer; // only touched by the render thread after Start
     internal int DeviceBufferFrames => _bufferFrames;
     private bool _disposed;
+    private bool _sinkReleased;
 
     /// <summary>Creates a pipeline that takes ownership of <paramref name="sink"/>.</summary>
     public EndpointPipeline(IRenderSink sink, BroadcastRing ring, PipelineOptions options)
@@ -55,6 +61,7 @@ public sealed class EndpointPipeline : IDisposable
         _sink = sink ?? throw new ArgumentNullException(nameof(sink));
         _ring = ring ?? throw new ArgumentNullException(nameof(ring));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _endpointId = sink.EndpointId;
         if (!(options.Gain is >= 0f and <= 1f))
         {
             throw new ArgumentOutOfRangeException(nameof(options), "Gain must be in [0, 1].");
@@ -68,7 +75,7 @@ public sealed class EndpointPipeline : IDisposable
     }
 
     /// <summary>Exact endpoint ID.</summary>
-    public string EndpointId => _sink.EndpointId;
+    public string EndpointId => _endpointId;
 
     /// <summary>Current state (thread-safe).</summary>
     public PipelineState State => (PipelineState)Volatile.Read(ref _state);
@@ -99,7 +106,9 @@ public sealed class EndpointPipeline : IDisposable
 
             var frames = _sink.BufferFrames;
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frames);
-            _mapper = new ChannelMapper(_ring.Channels, format.Channels, format.ChannelMask, ChannelMapper.MinusOneDbfs);
+            // The mapper only applies routing and gain; the limiter owns the −1 dBFS ceiling and must see real overs.
+            _mapper = ChannelMapper.CreateForLimiter(_ring.Channels, format.Channels, format.ChannelMask);
+            _limiter = new SamplePeakLimiter(format.Channels, sampleRate, ChannelMapper.MinusOneDbfs);
             if (!_mapper.SupportsInPlace)
             {
                 _readScratch = new float[checked(frames * _ring.Channels)];
@@ -124,12 +133,40 @@ public sealed class EndpointPipeline : IDisposable
         }
     }
 
+    /// <summary>OS-reported stream latency captured at initialization (Estimated), or null.</summary>
+    internal double? StreamLatencyMilliseconds => _estimatedStreamLatencyMs;
+
+    /// <summary>Fixed limiter look-ahead delay in milliseconds (identical for every endpoint at one sample rate).</summary>
+    internal double LimiterLatencyMilliseconds => _limiter?.LatencyMilliseconds ?? 0;
+
+    /// <summary>Calibrated output latency beyond the OS stream (transport through acoustic), or null if unknown.</summary>
+    internal void SetCalibratedOutputLatency(double? milliseconds) => _calibratedOutputLatencyMs = milliseconds;
+
+    /// <summary>
+    /// Explains why a synchronized target does not fit, or returns null when it fits. Uses the reader's own
+    /// overrun threshold (<see cref="BroadcastRing.OverrunThresholdFrames"/>) through <see cref="SyncBudget"/>.
+    /// </summary>
+    internal string? DescribeSyncBudgetViolation(long commonTargetFrames, long extraFrames)
+    {
+        var rate = _renderFormat!.Value.SampleRate;
+        var lag = SyncBudget.RequiredLagFrames(commonTargetFrames + extraFrames, _bufferFrames, rate);
+        if (extraFrames >= 0 && lag <= _ring.OverrunThresholdFrames)
+        {
+            return null;
+        }
+
+        return FormattableString.Invariant(
+            $"Synchronization needs {Ms(lag, rate):F1} ms of ring headroom (common target {Ms(commonTargetFrames, rate):F1} ms + delay {Ms(extraFrames, rate):F1} ms + device buffer {Ms(_bufferFrames, rate):F1} ms + capture margin {SyncBudget.CapturePacketMarginMilliseconds:F0} ms), but the ring capacity allows {Ms(_ring.OverrunThresholdFrames, rate):F1} ms. Reduce the delay or use a smaller device buffer.");
+
+        static double Ms(long frames, int rate) => frames * 1000.0 / rate;
+    }
+
     internal bool ConfigureSynchronization(int commonTargetFrames, int extraFrames)
     {
         var target = (long)commonTargetFrames + extraFrames;
-        if (target + 2 > _ring.MaxTargetLatencyFrames)
+        if (DescribeSyncBudgetViolation(commonTargetFrames, extraFrames) is { } reason)
         {
-            Reject("Synchronization delay exceeds the ring capacity. Reduce the delay or increase RingSeconds.");
+            Reject(reason);
             return false;
         }
 
@@ -149,7 +186,7 @@ public sealed class EndpointPipeline : IDisposable
         }
 
         var target = (long)_syncBaseTarget + extraFrames;
-        if (target + 2 > _ring.MaxTargetLatencyFrames)
+        if (DescribeSyncBudgetViolation(_syncBaseTarget, extraFrames) is not null)
         {
             return false;
         }
@@ -226,6 +263,30 @@ public sealed class EndpointPipeline : IDisposable
         SetState(PipelineState.Failed);
     }
 
+    /// <summary>
+    /// Releases the render sink (and its device stream) of a pipeline that will never start, immediately and
+    /// deterministically instead of at session end. Only valid before <see cref="Start"/> launched a thread.
+    /// Idempotent; a later <see cref="Dispose"/> does not dispose the sink again.
+    /// </summary>
+    internal void ReleaseDevice()
+    {
+        if (_thread is not null)
+        {
+            throw new InvalidOperationException("Pipeline already started; stop and join it instead.");
+        }
+
+        if (_sinkReleased)
+        {
+            return;
+        }
+
+        _sinkReleased = true;
+        _sink.Dispose();
+    }
+
+    /// <summary>True when the sink was released (disposed) before session end.</summary>
+    internal bool IsDeviceReleased => _sinkReleased;
+
     /// <summary>Builds a diagnostic snapshot. Control thread only (feeds the drift estimator).</summary>
     public EndpointSnapshot GetSnapshot()
     {
@@ -253,9 +314,10 @@ public sealed class EndpointPipeline : IDisposable
         var pad = Volatile.Read(ref _lastPadding);
         var ringFrames = reader?.AvailableFrames ?? 0;
         var processingTicks = Volatile.Read(ref _lastProcessingTicks);
+        var latency = BuildLatency(sync, pad, sampleRate);
         return new EndpointSnapshot
         {
-            EndpointId = _sink.EndpointId,
+            EndpointId = _endpointId,
             DisplayName = _sink.DisplayName,
             State = State,
             Error = Error,
@@ -284,7 +346,61 @@ public sealed class EndpointPipeline : IDisposable
             WaitTimeouts = Interlocked.Read(ref _waitTimeouts),
             RealtimeSchedulingEnabled = _realtimeSchedulingEnabled,
             EstimatedDriftPpm = drift,
+            Latency = latency,
+            PresentationLatencyMilliseconds = SumKnown(latency),
         };
+    }
+
+    private LatencyComponent[] BuildLatency(EndpointSyncSnapshot? sync, int padding, int? sampleRate)
+    {
+        if (sampleRate is not { } rate || State is PipelineState.Created or PipelineState.Failed)
+        {
+            return [];
+        }
+
+        // A locked controller holds the ring at its target within 0.5 ms; otherwise the target is a set point only.
+        var queueEvidence = sync is { State: EndpointSyncState.SoftwareLocked }
+            ? LatencyEvidence.Measured : LatencyEvidence.Estimated;
+        var adopted = TargetLatencyFrames;
+        var baseTarget = _synchronizer is not null ? _syncBaseTarget : adopted;
+        var delivered = Interlocked.Read(ref _framesDelivered) > 0;
+        var calibrated = _calibratedOutputLatencyMs;
+        return
+        [
+            new("ring", baseTarget * 1000.0 / rate, queueEvidence),
+            // Fractional reads interpolate around the current cursor from data already inside the ring target.
+            new("resampler", 0, LatencyEvidence.Measured),
+            new("limiter", LimiterLatencyMilliseconds, LatencyEvidence.Measured),
+            new("sync-offset", (adopted - baseTarget) * 1000.0 / rate,
+                _synchronizer is null ? LatencyEvidence.Measured : queueEvidence),
+            delivered
+                ? new("device-buffer", padding * 1000.0 / rate, LatencyEvidence.Measured)
+                : new("device-buffer", _bufferFrames * 1000.0 / rate, LatencyEvidence.Estimated),
+            _estimatedStreamLatencyMs is { } os
+                ? new("os-stream", os, LatencyEvidence.Estimated)
+                : new("os-stream", null, LatencyEvidence.Unobservable),
+            // A calibration covers everything after the OS stream; it is reported once, under transport.
+            calibrated is { } output
+                ? new("transport", output, LatencyEvidence.Calibrated)
+                : new("transport", null, LatencyEvidence.Unobservable),
+            calibrated is not null
+                ? new("acoustic", 0, LatencyEvidence.Calibrated)
+                : new("acoustic", null, LatencyEvidence.Unobservable),
+        ];
+    }
+
+    private static double? SumKnown(LatencyComponent[] stages)
+    {
+        double? total = null;
+        foreach (var stage in stages)
+        {
+            if (stage.Milliseconds is { } value)
+            {
+                total = (total ?? 0) + value;
+            }
+        }
+
+        return total;
     }
 
     /// <summary>Stops (if needed) and disposes the sink. Call after <see cref="Join"/> succeeded.</summary>
@@ -302,7 +418,11 @@ public sealed class EndpointPipeline : IDisposable
         }
 
         _disposed = true;
-        _sink.Dispose();
+        if (!_sinkReleased)
+        {
+            _sinkReleased = true;
+            _sink.Dispose();
+        }
     }
 
     private void Run()
@@ -364,6 +484,7 @@ public sealed class EndpointPipeline : IDisposable
     {
         var reader = _reader!;
         var mapper = _mapper!;
+        var limiter = _limiter!;
         var srcChannels = _ring.Channels;
         var dstChannels = _renderFormat!.Value.Channels;
         var inPlace = mapper.SupportsInPlace;
@@ -423,6 +544,7 @@ public sealed class EndpointPipeline : IDisposable
             }
             else
             {
+                sync.NoteRequestFrames(frames);
                 if (now >= nextControl)
                 {
                     var requestedTarget = Volatile.Read(ref _requestedTarget);
@@ -446,8 +568,9 @@ public sealed class EndpointPipeline : IDisposable
                 var overruns = reader.OverrunCount;
                 if (underruns != lastUnderrun || overruns != lastOverrun)
                 {
-                    // A short reprime or overrun jump can occur between controller samples.
-                    sync.Reset();
+                    // A short reprime or overrun jump can occur between controller samples. It does not move the
+                    // render clock, so keep its tracking; a real clock discontinuity is detected by Observe.
+                    sync.ResetQueue();
                     nextControl = now;
                     ratio = 1;
                     lastUnderrun = underruns;
@@ -456,11 +579,15 @@ public sealed class EndpointPipeline : IDisposable
             }
             if (_muted)
             {
+                // Keep the limiter's fixed delay line flowing so unmuting never replays stale audio.
+                dst.Clear();
+                limiter.Process(dst, frames);
                 dst.Clear();
             }
             else
             {
                 mapper.Map(src, dst, frames, _options.Gain);
+                limiter.Process(dst, frames);
             }
 
             if (_stopRequested)

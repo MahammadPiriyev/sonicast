@@ -47,7 +47,7 @@ public sealed partial class RingReader
         _ring = ring;
         _samples = ring.Samples;
         _capacity = ring.CapacityFrames;
-        _maxLag = ring.CapacityFrames - ring.OverrunGuardFrames;
+        _maxLag = ring.OverrunThresholdFrames;
         Channels = ring.Channels;
         TargetLatencyFrames = targetLatencyFrames;
         _position = ring.FramesWritten;

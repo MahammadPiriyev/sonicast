@@ -18,10 +18,17 @@ public sealed record EngineOptions
     /// <summary>Opt-in to render to the native endpoint under process loopback (D-010).</summary>
     public bool AllowNative { get; init; }
 
-    /// <summary>Broadcast ring length in seconds (bounded memory: channels × rate × seconds floats).</summary>
+    /// <summary>
+    /// Broadcast ring length in seconds (bounded memory: channels × rate × seconds floats), in [0.5, 60]. A synchronized
+    /// session grows the ring when needed so its worst-case delay budget fits (see
+    /// <see cref="SonicastEngine.RingCapacityFrames"/>).
+    /// </summary>
     public double RingSeconds { get; init; } = 2.0;
 
-    /// <summary>Per-reader buffered latency target in milliseconds (jitter margin, not synchronization).</summary>
+    /// <summary>
+    /// Per-reader buffered latency target in milliseconds (jitter margin, not synchronization). Synchronized sessions
+    /// accept at most 1000 ms; <see cref="SyncMode.LowLatency"/> replaces it with the largest device buffer plus 20 ms.
+    /// </summary>
     public double TargetLatencyMilliseconds { get; init; } = 60;
 
     /// <summary>Opt in to adaptive software timing and nonnegative delay on managed outputs.</summary>

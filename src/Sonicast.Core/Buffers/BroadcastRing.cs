@@ -78,8 +78,15 @@ public sealed class BroadcastRing : IFrameWriter
     /// </summary>
     public int OverrunGuardFrames { get; }
 
-    /// <summary>Maximum target latency accepted by <see cref="CreateReader"/>.</summary>
-    public int MaxTargetLatencyFrames => CapacityFrames - OverrunGuardFrames;
+    /// <summary>Maximum target latency accepted by <see cref="CreateReader"/> (equals <see cref="OverrunThresholdFrames"/>).</summary>
+    public int MaxTargetLatencyFrames => OverrunThresholdFrames;
+
+    /// <summary>
+    /// Largest unread lag a playing reader tolerates: a reader whose lag exceeds this value when it starts a read is
+    /// resynchronised as an overrun. <c>CapacityFrames - OverrunGuardFrames</c>. Every headroom check (for example
+    /// synchronization delay budgets) must compare against this single definition.
+    /// </summary>
+    public int OverrunThresholdFrames => CapacityFrames - OverrunGuardFrames;
 
     /// <summary>Monotonic total number of frames written (acquire read; safe from any thread).</summary>
     public long FramesWritten => Volatile.Read(ref _framesWritten);

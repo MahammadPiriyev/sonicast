@@ -5,6 +5,7 @@ using Sonicast.Core.Buffers;
 using Sonicast.Core.Diagnostics;
 using Sonicast.Core.Rendering;
 using Sonicast.Core.Routing;
+using Sonicast.Core.Synchronization;
 
 namespace Sonicast.Core.Engine;
 
@@ -20,8 +21,24 @@ public sealed class SonicastEngine : IDisposable
     private readonly EngineOptions _options;
     private readonly List<EndpointPipeline> _pipelines = [];
     private readonly Dictionary<string, double> _syncDelays;
-    /// <summary>Maximum extra delay per managed output, before the configured ring capacity is applied.</summary>
+    private readonly Dictionary<string, double> _outputLatencies;
+    private readonly Dictionary<EndpointPipeline, double> _automaticOffsets = [];
+    private double _alignmentNormalizationMs;
+
+    /// <summary>
+    /// Ceiling on the extra delay of one managed output: a manual delay, an automatic alignment offset, or both
+    /// combined after normalization.
+    /// </summary>
     public const double MaximumEndpointDelayMilliseconds = 1000;
+
+    /// <summary>
+    /// Hard upper bound on the broadcast ring (channels × rate × seconds floats are preallocated). Options whose
+    /// synchronized worst case would need a larger ring are rejected by the constructor.
+    /// </summary>
+    public const double MaximumRingSeconds = 60;
+
+    /// <summary>Largest common buffering target accepted for a synchronized session.</summary>
+    public const double MaximumSynchronizedTargetLatencyMilliseconds = 1000;
     private readonly Stopwatch _clock = new();
     private DriftEstimator? _sourceDrift;
     private long _lastCapturedForDrift = -1;
@@ -46,7 +63,7 @@ public sealed class SonicastEngine : IDisposable
         _source = source ?? throw new ArgumentNullException(nameof(source));
         _sinks = sinks ?? throw new ArgumentNullException(nameof(sinks));
         _options = options ?? throw new ArgumentNullException(nameof(options));
-        if (!(options.RingSeconds is >= 0.5 and <= 60))
+        if (!(options.RingSeconds is >= 0.5 and <= MaximumRingSeconds))
         {
             throw new ArgumentOutOfRangeException(nameof(options), "RingSeconds must be in [0.5, 60].");
         }
@@ -70,6 +87,20 @@ public sealed class SonicastEngine : IDisposable
             {
                 throw new ArgumentException("Every delay must refer to a selected output.", nameof(options));
             }
+        }
+
+        _outputLatencies = new Dictionary<string, double>(options.EndpointOutputLatencyMilliseconds, StringComparer.OrdinalIgnoreCase);
+        foreach (var latency in _outputLatencies)
+        {
+            if (string.IsNullOrWhiteSpace(latency.Key) || !(latency.Value is >= 0 and <= 10_000))
+            {
+                throw new ArgumentOutOfRangeException(nameof(options), "Every calibrated output latency must have an endpoint ID and be in [0, 10000] milliseconds.");
+            }
+        }
+
+        if (options.Synchronize)
+        {
+            ValidateSynchronizedBudget(options);
         }
 
         foreach (var gain in options.Gains.Values)
@@ -138,7 +169,7 @@ public sealed class SonicastEngine : IDisposable
                 throw new InvalidOperationException($"Source delivered non-canonical format {format}.");
             }
 
-            var capacity = checked((int)Math.Ceiling(format.SampleRate * _options.RingSeconds));
+            var capacity = RingCapacityFrames(_options, format.SampleRate);
             target = Math.Clamp((int)(format.SampleRate * _options.TargetLatencyMilliseconds / 1000), 1, capacity / 2);
             _ring = new BroadcastRing(format.Channels, capacity);
             _captureFormat = format;
@@ -160,17 +191,24 @@ public sealed class SonicastEngine : IDisposable
                 StallFaultMilliseconds = _options.StallFaultMilliseconds,
             });
             _pipelines.Add(pipeline);
+            pipeline.SetCalibratedOutputLatency(_outputLatencies.TryGetValue(sink.EndpointId, out var output) ? output : null);
             if (string.Equals(capturedEndpointId, sink.EndpointId, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(_options.CapturedEndpointId, sink.EndpointId, StringComparison.OrdinalIgnoreCase))
             {
                 // R1 at pipeline start: never render into the captured endpoint, whatever the caller validated.
                 pipeline.Reject("R1: endpoint is being captured; rendering to it would create recursive feedback.");
+                ReleaseRejected(pipeline);
                 continue;
             }
 
             if (pipeline.TryInitialize(format.SampleRate))
             {
                 _initialized++;
+            }
+            else
+            {
+                // A partly opened stream must not stay acquired until session end (review L2).
+                ReleaseRejected(pipeline);
             }
         }
 
@@ -206,7 +244,14 @@ public sealed class SonicastEngine : IDisposable
             if (pipeline.State == PipelineState.Ready)
             {
                 // Do not short-circuit: healthy outputs must start even when another cannot launch.
-                launched |= pipeline.TryStart();
+                if (pipeline.TryStart())
+                {
+                    launched = true;
+                }
+                else
+                {
+                    ReleaseRejected(pipeline);
+                }
             }
         }
 
@@ -221,44 +266,76 @@ public sealed class SonicastEngine : IDisposable
 
     private void ConfigureSynchronization(int sampleRate)
     {
-        // All readers use one captured frame timeline. Nominal full queue is a software proxy only,
-        // not the stream-latency API or an estimate of the DAC/transport.
-        foreach (var pipeline in _pipelines)
+        // All readers use one captured frame timeline. Precedence (L4): automatic alignment from the software
+        // device queue, the OS stream estimate and any calibrated output latency, plus the manual trim; then the
+        // minimum is subtracted so the earliest-aligned endpoint gets no extra delay. Each endpoint keeps its own
+        // automatic term even when another endpoint has a manual trim.
+        var lowLatency = _options.SyncMode == SyncMode.LowLatency;
+        var automaticCap = lowLatency
+            ? SyncBudget.LowLatencyAutomaticAlignmentCapMilliseconds : MaximumEndpointDelayMilliseconds;
+        var candidates = _pipelines.Where(p => p.State == PipelineState.Ready).ToList();
+        while (candidates.Count > 0)
         {
-            if (pipeline.State == PipelineState.Ready && (long)pipeline.DeviceBufferFrames +
-                sampleRate * 30L / 1000 + 2 > _ring!.MaxTargetLatencyFrames)
-            {
-                pipeline.Reject("Device buffer leaves no headroom for synchronization in the configured ring.");
-                _initialized--;
-            }
-        }
+            var common = lowLatency
+                ? candidates.Max(p => p.DeviceBufferFrames) + SyncBudget.Frames(SyncBudget.LowLatencyMarginMilliseconds, sampleRate)
+                : candidates.Max(p => p.TargetLatencyFrames);
+            var presentation = candidates.Select(p => p.DeviceBufferFrames * 1000.0 / sampleRate +
+                (p.StreamLatencyMilliseconds ?? 0) + _outputLatencies.GetValueOrDefault(p.EndpointId)).ToArray();
+            var slowest = presentation.Max();
+            var automatic = presentation.Select(a => Math.Min(automaticCap, slowest - a)).ToArray();
+            var offsets = candidates.Select((p, i) => automatic[i] + _syncDelays.GetValueOrDefault(p.EndpointId)).ToArray();
+            var normalization = offsets.Min();
 
-        if (_initialized == 0)
-        {
+            // Reject at most one endpoint per round (the one needing the most headroom), then re-plan: removing an
+            // endpoint can only lower the common target and the remaining offsets.
+            EndpointPipeline? worst = null;
+            string? worstReason = null;
+            var worstExtra = double.NegativeInfinity;
+            for (var i = 0; i < candidates.Count; i++)
+            {
+                var extraMs = offsets[i] - normalization;
+                var reason = extraMs > MaximumEndpointDelayMilliseconds + 1e-9
+                    ? FormattableString.Invariant($"Combined alignment and manual delay ({extraMs:F1} ms) exceeds the {MaximumEndpointDelayMilliseconds:F0} ms per-endpoint ceiling. Reduce the manual delay.")
+                    : candidates[i].DescribeSyncBudgetViolation(common, DelayFrames(extraMs, sampleRate));
+                if (reason is not null && extraMs + candidates[i].DeviceBufferFrames * 1000.0 / sampleRate > worstExtra)
+                {
+                    worst = candidates[i];
+                    worstReason = reason;
+                    worstExtra = extraMs + candidates[i].DeviceBufferFrames * 1000.0 / sampleRate;
+                }
+            }
+
+            if (worst is not null)
+            {
+                worst.Reject(worstReason!);
+                ReleaseRejected(worst);
+                _initialized--;
+                candidates.Remove(worst);
+                continue;
+            }
+
+            _alignmentNormalizationMs = normalization;
+            for (var i = 0; i < candidates.Count; i++)
+            {
+                _automaticOffsets[candidates[i]] = automatic[i];
+                if (!candidates[i].ConfigureSynchronization(common, DelayFrames(offsets[i] - normalization, sampleRate)))
+                {
+                    ReleaseRejected(candidates[i]);
+                    _initialized--;
+                }
+            }
+
             return;
-        }
-
-        var ready = _pipelines.Where(p => p.State == PipelineState.Ready).ToArray();
-        var commonTarget = ready.Max(p => p.TargetLatencyFrames);
-        var longestQueue = ready.Max(p => p.DeviceBufferFrames);
-        var useManualOffsets = _syncDelays.Count > 0;
-        foreach (var pipeline in ready)
-        {
-            var extraFrames = useManualOffsets
-                ? DelayFrames(_syncDelays.GetValueOrDefault(pipeline.EndpointId), sampleRate)
-                : Math.Min(DelayFrames(MaximumEndpointDelayMilliseconds, sampleRate),
-                    longestQueue - pipeline.DeviceBufferFrames);
-            if (!pipeline.ConfigureSynchronization(commonTarget, extraFrames))
-            {
-                _initialized--;
-            }
         }
     }
 
     /// <summary>
-    /// Requests a new extra delay for an existing synchronized managed endpoint. Control thread only.
+    /// Requests a new manual delay trim for an existing synchronized managed endpoint. Control thread only.
+    /// The endpoint keeps its automatic alignment term; the session's start-time normalization is reused.
     /// Changes are approached by bounded rate correction, not by rewinding or dropping already-played audio.
-    /// Returns false if the endpoint is unavailable or the request does not fit its existing ring.
+    /// Returns false if the endpoint is unavailable, or if the resulting extra delay would be negative, exceed
+    /// <see cref="MaximumEndpointDelayMilliseconds"/> or not fit the reader's ring headroom (the endpoint then keeps
+    /// its current delay).
     /// </summary>
     public bool TrySetEndpointDelay(string endpointId, double milliseconds)
     {
@@ -270,7 +347,109 @@ public sealed class SonicastEngine : IDisposable
         }
 
         var endpoint = _pipelines.Find(p => string.Equals(p.EndpointId, endpointId, StringComparison.OrdinalIgnoreCase));
-        return endpoint?.TryRequestDelay(DelayFrames(milliseconds, format.SampleRate)) == true;
+        if (endpoint is null || !_automaticOffsets.TryGetValue(endpoint, out var automatic))
+        {
+            return false;
+        }
+
+        var extraMs = automatic + milliseconds - _alignmentNormalizationMs;
+        if (extraMs < -1e-9 || extraMs > MaximumEndpointDelayMilliseconds + 1e-9)
+        {
+            return false;
+        }
+
+        if (!endpoint.TryRequestDelay(DelayFrames(Math.Max(0, extraMs), format.SampleRate)))
+        {
+            return false;
+        }
+
+        _syncDelays[endpoint.EndpointId] = milliseconds;
+        return true;
+    }
+
+    /// <summary>
+    /// Worst-case synchronized reader lag the ring must hold, in milliseconds, before any device is opened:
+    /// the largest common target, the largest extra delay the options allow, one device request
+    /// (<see cref="SyncBudget.RenderRequestAllowanceMilliseconds"/>) and one capture packet. Zero without sync.
+    /// </summary>
+    public static double SynchronizedLagMilliseconds(EngineOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (!options.Synchronize)
+        {
+            return 0;
+        }
+
+        var allowance = SyncBudget.RenderRequestAllowanceMilliseconds;
+        var margin = SyncBudget.CapturePacketMarginMilliseconds;
+        double commonTarget;
+        double maximumExtra;
+        if (options.SyncMode == SyncMode.LowLatency)
+        {
+            commonTarget = allowance + SyncBudget.LowLatencyMarginMilliseconds;
+            var largestManual = options.EndpointDelayMilliseconds.Count == 0 ? 0 : options.EndpointDelayMilliseconds.Values.Max();
+            maximumExtra = Math.Min(MaximumEndpointDelayMilliseconds,
+                SyncBudget.LowLatencyAutomaticAlignmentCapMilliseconds + largestManual);
+        }
+        else
+        {
+            commonTarget = Math.Max(options.TargetLatencyMilliseconds, allowance + margin);
+            maximumExtra = MaximumEndpointDelayMilliseconds;
+        }
+
+        return commonTarget + maximumExtra + allowance + margin;
+    }
+
+    /// <summary>
+    /// Ring capacity in frames for <paramref name="options"/>: the configured <see cref="EngineOptions.RingSeconds"/>,
+    /// grown when synchronization needs more so its worst case stays below the reader's overrun threshold.
+    /// </summary>
+    public static int RingCapacityFrames(EngineOptions options, int sampleRate)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
+        var configured = checked((int)Math.Ceiling(sampleRate * options.RingSeconds));
+        if (!options.Synchronize)
+        {
+            return configured;
+        }
+
+        var lagFrames = (long)Math.Ceiling(SynchronizedLagMilliseconds(options) * sampleRate / 1000);
+        return checked((int)Math.Max(configured, SyncBudget.CapacityForLag(lagFrames)));
+    }
+
+    private static void ValidateSynchronizedBudget(EngineOptions options)
+    {
+        if (!Enum.IsDefined(options.SyncMode))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), "SyncMode is not a defined value.");
+        }
+
+        if (options.TargetLatencyMilliseconds > MaximumSynchronizedTargetLatencyMilliseconds)
+        {
+            throw new ArgumentOutOfRangeException(nameof(options), FormattableString.Invariant(
+                $"Synchronized sessions accept a target latency of at most {MaximumSynchronizedTargetLatencyMilliseconds:F0} ms (requested {options.TargetLatencyMilliseconds:F0} ms)."));
+        }
+
+        // Worst-case lag / overrun threshold fraction (7/8) gives the ring length that must be preallocated.
+        var ringSeconds = SynchronizedLagMilliseconds(options) * 8 / 7 / 1000;
+        if (ringSeconds > MaximumRingSeconds)
+        {
+            throw new ArgumentException(FormattableString.Invariant(
+                $"Synchronization would need a {ringSeconds:F1} s ring, above the {MaximumRingSeconds:F0} s limit. Reduce the target latency or delays."), nameof(options));
+        }
+    }
+
+    private void ReleaseRejected(EndpointPipeline pipeline)
+    {
+        try
+        {
+            pipeline.ReleaseDevice();
+        }
+        catch (Exception ex)
+        {
+            _shutdownErrors.Add("Release rejected endpoint " + pipeline.EndpointId + ": " + Describe(ex));
+        }
     }
 
     private static int DelayFrames(double ms, int sampleRate) => (int)Math.Round(ms * sampleRate / 1000);
@@ -374,6 +553,7 @@ public sealed class SonicastEngine : IDisposable
 
         var fault = _stopped ? _finalSourceFault : _source.Fault;
         var processUsage = GetProcessUsage();
+        var (avOffset, avEvidence) = AudioVideoOffset(endpoints);
         return new EngineSnapshot
         {
             Source = _stopped ? _finalSourceDescription ?? _source.GetType().Name : _source.Description,
@@ -393,7 +573,44 @@ public sealed class SonicastEngine : IDisposable
             InitializedEndpoints = _initialized,
             FailedEndpoints = failed,
             Endpoints = endpoints,
+            AudioVideoOffsetMilliseconds = avOffset,
+            AudioVideoOffsetEvidence = avEvidence,
         };
+    }
+
+    /// <summary>
+    /// VideoSync only: presentation latency of the slowest active managed endpoint. Calibrated when every active
+    /// endpoint has a calibrated output latency, otherwise Estimated (a lower bound). Never Measured: no stage
+    /// after the OS stream is observable by this process.
+    /// </summary>
+    private (double? Milliseconds, LatencyEvidence? Evidence) AudioVideoOffset(List<EndpointSnapshot> endpoints)
+    {
+        if (!_options.Synchronize || _options.SyncMode != SyncMode.VideoSync)
+        {
+            return (null, null);
+        }
+
+        double? slowest = null;
+        var calibrated = true;
+        foreach (var endpoint in endpoints)
+        {
+            if (endpoint.State is not (PipelineState.Ready or PipelineState.Running or PipelineState.MutedNative))
+            {
+                continue;
+            }
+
+            if (endpoint.PresentationLatencyMilliseconds is not { } presentation)
+            {
+                return (null, null);
+            }
+
+            slowest = Math.Max(slowest ?? double.NegativeInfinity, presentation);
+            calibrated &= _outputLatencies.ContainsKey(endpoint.EndpointId);
+        }
+
+        return slowest is { } value
+            ? (value, calibrated ? LatencyEvidence.Calibrated : LatencyEvidence.Estimated)
+            : (null, null);
     }
 
     /// <summary>

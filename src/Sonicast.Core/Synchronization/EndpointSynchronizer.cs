@@ -46,6 +46,8 @@ public sealed class EndpointSynchronizer
     private const double ProportionalPerSecond = 0.9;
     private const double IntegralPerSecondSquared = 0.12;
     private const double StableSeconds = 2;
+    private const double LockToleranceSeconds = 0.0005;
+    private const int MeanRequestWindow = 4096;
     private readonly int _sampleRate;
     private int _targetFrames;
     private readonly EndpointClockTracker _clock;
@@ -61,6 +63,9 @@ public sealed class EndpointSynchronizer
     private long _lastClockTicks = -1;
     private double _driftPpm = double.NaN;
     private int _state;
+    private int _lastRequestFrames;
+    private int _requestCount;
+    private double _meanRequestFrames;
 
     /// <summary>Creates a controller with fixed sample rate and buffering target.</summary>
     public EndpointSynchronizer(int sampleRate, int targetFrames)
@@ -70,6 +75,40 @@ public sealed class EndpointSynchronizer
         _sampleRate = sampleRate;
         _targetFrames = targetFrames;
         _clock = new EndpointClockTracker(sampleRate);
+    }
+
+    /// <summary>Software-lock tolerance on the filtered buffer error, in frames: 0.5 ms, at least four frames.</summary>
+    public double LockToleranceFrames => Math.Max(4, _sampleRate * LockToleranceSeconds);
+
+    /// <summary>
+    /// Records the size of the render request about to be read, on the owning render thread, before
+    /// <see cref="Update"/> for that request.
+    /// </summary>
+    /// <remarks>
+    /// Occupancy is sampled immediately before each read. A device that refills a constant-depth queue requests
+    /// what it consumed since its previous callback, so with irregular callbacks (for example Bluetooth endpoints
+    /// that ask for 20–40 ms at uneven intervals) the pre-read fill rises and falls with the callback interval
+    /// although the presentation timeline does not move. Once requests are recorded, the controller uses
+    /// <c>fill - request + mean request</c>: identical to the raw fill for regular callbacks (constant request)
+    /// and free of the interval alias otherwise. The mean is cumulative over the first 4096 requests and an
+    /// exponential average with the same weight afterwards, so its own noise stays far below the lock tolerance.
+    /// </remarks>
+    public void NoteRequestFrames(int frames)
+    {
+        if (frames <= 0)
+        {
+            return;
+        }
+
+        // Cumulative mean for the first requests (fast, unbiased start), then an exponential average over the
+        // same window so a changed device period is still followed.
+        if (_requestCount < MeanRequestWindow)
+        {
+            _requestCount++;
+        }
+
+        _meanRequestFrames += (frames - _meanRequestFrames) / _requestCount;
+        _lastRequestFrames = frames;
     }
 
     /// <summary>
@@ -130,6 +169,11 @@ public sealed class EndpointSynchronizer
 
         _hasPlayed = true;
         double dt = Math.Min(elapsedSeconds, 0.25);
+        if (_lastRequestFrames > 0)
+        {
+            bufferFrames += _meanRequestFrames - _lastRequestFrames;
+        }
+
         if (_clockReset)
         {
             // A rendering-clock discontinuity invalidates software lock, not an otherwise healthy capture queue.
@@ -166,7 +210,7 @@ public sealed class EndpointSynchronizer
 
         bool fresh = _clock.IsFresh(nowTicks);
         bool clockReady = fresh && _clock.DriftPpm.HasValue;
-        bool locked = Math.Abs(filtered) <= Math.Max(4, _sampleRate * 0.0005) && Math.Abs(demand) < LimitPpm;
+        bool locked = Math.Abs(filtered) <= LockToleranceFrames && Math.Abs(demand) < LimitPpm;
         _stableSeconds = locked && clockReady ? _stableSeconds + dt : 0;
         if (_stableSeconds >= StableSeconds)
         {
@@ -183,6 +227,18 @@ public sealed class EndpointSynchronizer
         }
 
         return 1 + correction / Ppm;
+    }
+
+    /// <summary>
+    /// Discards controller state after a ring underrun or overrun but keeps the render-clock history: a capture gap
+    /// or a cursor jump does not move the device clock, so drift tracking stays valid and lock can be reacquired
+    /// after the stability window alone. A genuine clock discontinuity is still detected by <see cref="Observe"/>.
+    /// </summary>
+    public void ResetQueue()
+    {
+        ResetController();
+        _recovering = _hasPlayed;
+        SetState(_recovering ? EndpointSyncState.Recovering : EndpointSyncState.Initializing);
     }
 
     /// <summary>Discards queue and clock history after an explicit discontinuity.</summary>

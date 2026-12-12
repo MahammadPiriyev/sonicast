@@ -6,7 +6,7 @@ public sealed record PipelineOptions
     /// <summary>Frames the reader keeps buffered in the ring before rendering (priming / jitter margin).</summary>
     public int TargetLatencyFrames { get; init; } = 4800;
 
-    /// <summary>Software gain in [0, 1] applied before the safety clamp.</summary>
+    /// <summary>Software gain in [0, 1] applied before the sample-peak limiter and final clamp.</summary>
     public float Gain { get; init; } = 1f;
 
     /// <summary>Timeout for one device buffer request.</summary>

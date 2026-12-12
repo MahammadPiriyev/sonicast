@@ -11,10 +11,13 @@ namespace Sonicast.Core.Tests.Engine;
 [Collection(EngineCollection.Name)]
 public class EngineAllocationTests(ITestOutputHelper output)
 {
-    [Fact]
-    public void SteadyState_AudioPath_DoesNotAllocate()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SteadyState_AudioPath_DoesNotAllocate(bool synchronize)
     {
-        using var rig = new EngineRig(8);
+        // Synchronized sessions add the adaptive reader and controller; both paths include the limiter.
+        using var rig = new EngineRig(8, new EngineOptions { Synchronize = synchronize });
         Assert.Equal(EngineStartResult.Started, rig.Start());
         rig.WaitAllRunning();
         rig.WaitAllAudible();
@@ -27,7 +30,7 @@ public class EngineAllocationTests(ITestOutputHelper output)
         var writes = rig.Sinks.Sum(s => (long)s.WriteCalls) - writesBefore;
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"SIMULATED 8 sinks, 1 s steady state: {writes} render cycles, {allocated} bytes allocated process-wide"));
+            $"SIMULATED 8 sinks, sync {synchronize}, 1 s steady state: {writes} render cycles, {allocated} bytes allocated process-wide"));
 
         Assert.True(writes > 400, $"expected the pipelines to keep rendering, saw {writes} cycles");
 
