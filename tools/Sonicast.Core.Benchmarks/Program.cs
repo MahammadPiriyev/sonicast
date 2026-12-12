@@ -3,6 +3,7 @@ using System.Text.Json;
 using Sonicast.Core.Audio;
 using Sonicast.Core.Buffers;
 using Sonicast.Core.Capture;
+using Sonicast.Core.Dsp;
 using Sonicast.Core.Engine;
 using Sonicast.Core.Rendering;
 
@@ -12,6 +13,11 @@ const double FractionalRatio = 1.0012;
 bool phase04 = args.Contains("--phase04=on") || args.Contains("--phase04=off");
 bool synchronize = args.Contains("--phase04=on");
 bool pacedOnly = args.Contains("--paced-only");
+if (args.Contains("--limiter"))
+{
+    LimiterCost();
+    return;
+}
 if (synchronize && args.Contains("--phase04=off"))
 {
     throw new ArgumentException("Choose one Phase 04 synchronization mode.", nameof(args));
@@ -196,6 +202,72 @@ void Pace(int n)
         after.Endpoints.Count != n || sinks.Any(s => s.InvalidWrites != 0 || s.NonSilentWrites == 0))
     {
         throw new InvalidOperationException($"Synthetic session failed for {n} endpoints: {startResult}");
+    }
+}
+
+// Per-endpoint output stage cost on one thread, 48 kHz stereo, 480-frame blocks: the former map + hard clamp
+// path versus map + look-ahead limiter, for a signal below the ceiling (transparent path) and one 3 dB over it.
+void LimiterCost()
+{
+    const int warmBlocks = 2_000;
+    const int measuredBlocks = 20_000;
+    var source = new float[BlockFrames * 2];
+    var loud = new float[source.Length];
+    for (int i = 0; i < source.Length; i++)
+    {
+        float sine = (float)Math.Sin(i / 2 * 0.0575);
+        source[i] = sine * 0.5f;    // about -6 dBFS
+        loud[i] = sine * 1.41f;     // about +3 dBFS
+    }
+
+    var target = new float[source.Length];
+    var clampMapper = new ChannelMapper(2, 2, 3, ChannelMapper.MinusOneDbfs);
+    var mapper = new ChannelMapper(2, 2, 3);
+    foreach (var (name, input, limit) in new[] { ("map+clamp (before)", source, false),
+        ("map+limiter below ceiling", source, true), ("map+limiter +3 dBFS", loud, true) })
+    {
+        var trials = new double[3];
+        long allocated = 0;
+        for (int trial = 0; trial < trials.Length; trial++)
+        {
+            var limiter = new SamplePeakLimiter(2, SampleRate, ChannelMapper.MinusOneDbfs);
+            for (int i = 0; i < warmBlocks; i++)
+            {
+                Stage(input, limit, limiter);
+            }
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            long start = Stopwatch.GetTimestamp();
+            for (int i = 0; i < measuredBlocks; i++)
+            {
+                Stage(input, limit, limiter);
+            }
+
+            trials[trial] = Stopwatch.GetElapsedTime(start).TotalNanoseconds / ((double)measuredBlocks * BlockFrames);
+            allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+
+        Array.Sort(trials);
+        Console.WriteLine(JsonSerializer.Serialize(new
+        {
+            kind = "limiter", stage = name, channels = 2, sampleRate = SampleRate, blockFrames = BlockFrames,
+            measuredFramesPerTrial = measuredBlocks * BlockFrames, medianNsPerFrame = trials[1],
+            minNsPerFrame = trials[0], maxNsPerFrame = trials[2], managedBytes = allocated,
+            peak = target.Max(Math.Abs)
+        }));
+    }
+
+    void Stage(float[] input, bool limit, SamplePeakLimiter limiter)
+    {
+        if (limit)
+        {
+            mapper.Map(input, target, BlockFrames, 1f);
+            limiter.Process(target, BlockFrames);
+        }
+        else
+        {
+            clampMapper.Map(input, target, BlockFrames, 1f);
+        }
     }
 }
 

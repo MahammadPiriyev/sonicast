@@ -27,3 +27,11 @@ DOTNET_TieredCompilation=0 dotnet tools/Sonicast.Core.Benchmarks/bin/Release/net
 Without a `--phase04` flag the original nominal-clock scenario remains the default. In the paired Phase 04 runs, compute mode gives both paths the same 1,200 ppm faster source. The off path reads integer frames, while the on path requests a 1.0012 input/output ratio and exercises interpolation, not a unity-rate shortcut. These are CPU/latency microbenchmarks, not a controller or signal-quality benchmark. Paced mode runs the complete Core against independent fake render clocks (deterministic offsets within ±500 ppm) and synthetic coherent clock readings. The report includes end-window correction range; it is distinct from injected absolute device drift. The fake device wake timing is not physical output timing, and these runs do not establish cross-device acoustic synchronization.
 
 Use `--paced-only` when repeating paced trials; it skips the three compute trials per count. Report the mode, time window, sample rate, block size and process CPU definition with results.
+
+## Output limiter cost
+
+```bash
+DOTNET_TieredCompilation=0 dotnet tools/Sonicast.Core.Benchmarks/bin/Release/net10.0/Sonicast.Core.Benchmarks.dll --limiter
+```
+
+Single-thread compute only, 48 kHz stereo, 480-frame blocks, 2,000 warm-up and 20,000 measured blocks per trial, three trials (median reported in ns per frame). Stages: the former map plus −1 dBFS hard clamp, map plus look-ahead sample-peak limiter on a signal below the ceiling, and the same on a signal about 3 dB above it. Paced engine runs include the limiter in both `--phase04` modes; the compute mode above does not. This is CPU cost, not a signal-quality or true-peak measurement.
