@@ -11,7 +11,7 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 | 02B | Cross-platform architecture | Complete. Maintainer-confirmed Bluetooth/AUX, system capture, and duplicate-free mirroring. [Report](phases/PHASE-02B.md) |
 | 03 | Production Core Audio Engine | Main at the Phase 03 baseline, with Windows and maintainer playback validation ([report](phases/PHASE-03.md)) |
 | 04 | Synchronization and latency compensation | Software complete with automated validation; physical audio and A/V validation pending ([report](phases/PHASE-04.md)) |
-| 05 | Avalonia desktop UI | Planned |
+| 05 | Avalonia desktop UI | Implemented and validated without audible playback ([report](phases/PHASE-05.md)) |
 | 06 | Device lifecycle management | Planned |
 | 07 | Linux audio backend | Planned |
 | 08 | macOS audio backend | Planned |
@@ -55,8 +55,8 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 - **Acceptance:** measured (not estimated) inter-device offset reported with method; drift bounded over a 60-minute run. Measured vs estimated values clearly labelled.
 
 ## Phase 05 — Avalonia desktop UI
-- **Objectives:** Avalonia plus MVVM for device selection, per-device volume and delay, routing status, and a system tray.
-- **Acceptance:** keyboard accessible, screen-reader labels, light/dark aware, idle CPU near zero.
+- **Deliverables:** Windows Avalonia desktop with system and application capture, device selection, live gain and metering, synchronization and calibration, diagnostics, and local settings and tray integration.
+- **Acceptance:** warning-free builds and regression tests, keyboard navigation, screen-reader labels, light and dark review, and low idle CPU overhead. Track physical playback and Phase 04 measurements separately. [Phase 05 report](phases/PHASE-05.md)
 
 ## Phase 06 — Device lifecycle management
 - **Objectives:** hot-plug, Bluetooth reconnect, default-device changes, state recovery, graceful errors.

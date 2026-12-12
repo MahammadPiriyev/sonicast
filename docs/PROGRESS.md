@@ -3,7 +3,12 @@
 _Last updated: 2026-12-12_
 
 ## Current phase
-**Phase 04 final — software verified on Windows; first audible checks by ear on wired + Bluetooth; acoustic measurement, A/V and Managed Mode checks pending.** See the [Phase 04 report](phases/PHASE-04.md).
+
+**Phase 05 — Windows desktop implementation and non-audible validation complete.** The Avalonia app runs the existing Core and WASAPI paths for system and application capture. It adds live gain, metering, synchronization controls, calibration profiles, device discovery, diagnostics, local preferences and a tray. Debug and Release passed with warnings as errors. The Release suite passed 489 automated cases and 11 non-audible device cases. [Phase 05 report](phases/PHASE-05.md)
+
+## Phase 04 physical baseline
+
+First wired and Bluetooth checks were performed by ear. Acoustic measurements, A/V and Managed Mode checks are pending. [Phase 04 report](phases/PHASE-04.md)
 
 | Area | Status |
 |---|---|
@@ -53,4 +58,4 @@ _Last updated: 2026-12-12_
 
 ## Next phase
 
-Run the Phase 04 physical tests (A–H, M) with the maintainer's approval for audible playback, then decide on closing Phase 04. Phase 05 requires separate approval. [Roadmap](ROADMAP.md)
+The remaining Phase 04 physical checks and desktop playback validation require the maintainer's approval for audible work. Phase 06 requires separate approval. [Roadmap](ROADMAP.md)

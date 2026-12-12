@@ -17,13 +17,14 @@
 | Unit | Broadcast ring, channel mapping, routing/feedback rules (R1–R5, R8), endpoint model | xUnit v3 | Local + CI |
 | Integration | Engine with fake capture and fake sinks, N = 1…64 (no MMCSS registration) | xUnit v3 | Local + CI |
 | Windows unit and integration | CLI parsing and endpoint resolution, backend policy and format helpers | xUnit v3 | Windows local + CI |
+| Desktop unit and integration | ViewModel, settings, engine ownership, gain and metering with in-memory outputs | xUnit v3 | Windows local + CI |
 | Device | WASAPI enumeration, loopback capture and render setup without starting playback | Windows xUnit `[Trait("Category","Hardware")]` | Windows local |
 | Manual hardware | Audibility, sync, BT/USB/AUX behaviour, hot-plug, sleep/resume | Matrix below | Manual |
 | Soak / scalability | Long runs; CPU and memory per endpoint count | `dotnet-counters`, ETW/WPA, PoC `--stats` | Local |
 
 ## Standard verification commands
 
-Both test projects use xUnit v3 on Microsoft.Testing.Platform (D-027). On Windows run:
+The test projects use xUnit v3 on Microsoft.Testing.Platform (D-027). On Windows run:
 
 ```powershell
 dotnet --version
@@ -32,6 +33,7 @@ dotnet build Sonicast.slnx -c Debug --no-restore -warnaserror
 dotnet build Sonicast.slnx -c Release --no-restore -warnaserror
 dotnet test --project tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj -c Release --no-build
 dotnet test --project tests/Sonicast.Audio.Windows.Tests/Sonicast.Audio.Windows.Tests.csproj -c Release --no-build --filter-not-trait "Category=Hardware"
+dotnet test --project tests/Sonicast.Desktop.Tests/Sonicast.Desktop.Tests.csproj -c Release --no-build
 dotnet test --project tests/Sonicast.Audio.Windows.Tests/Sonicast.Audio.Windows.Tests.csproj -c Release --no-build --filter-trait "Category=Hardware"
 ```
 
@@ -43,7 +45,7 @@ dotnet build tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj -c Release --n
 dotnet test --project tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj -c Release --no-build
 ```
 
-The [CI workflow](../.github/workflows/ci.yml) runs the portable commands on Windows, Ubuntu and macOS. The Windows job builds the solution and runs the Windows test project with the hardware trait excluded. The seven hardware-trait cases need a suitable Windows machine. They enumerate endpoints, start loopback capture briefly, initialize render sessions and write silence into an unstarted buffer. They start no render stream and store no audio.
+The [CI workflow](../.github/workflows/ci.yml) runs the portable commands on Windows, Ubuntu and macOS. The Windows job builds the solution and runs the desktop and Windows backend/CLI tests with the hardware trait excluded. The 11 hardware-trait cases need a suitable Windows machine. They enumerate endpoints, start loopback capture briefly, initialize render sessions and write silence into an unstarted buffer. They start no render stream and store no audio.
 
 ## Phase 02B physical regression
 
@@ -293,7 +295,7 @@ dotnet $cli start --source tone --targets $a $b --amplitude 0.03 --duration 10 -
 
 ## Phase 04 final physical validation (tests A–H, M)
 
-**PENDING (manual).** Nothing in this section has been run yet. Every step that plays sound needs the maintainer's explicit go-ahead. No microphone is used by Sonicast; a phone or external recorder is used only for measurement and nothing is stored by Sonicast.
+**Partly checked by ear.** The [Phase 04 report](phases/PHASE-04.md#physical-session-wired--bluetooth-by-ear) records tests A–C and the pending checks. Every step that plays sound needs the maintainer's explicit go-ahead. No microphone is used by Sonicast; a phone or external recorder is used only for measurement and nothing is stored by Sonicast.
 
 Safety: start every tone with device volumes at 10–20 %, `--amplitude 0.03`, and the in-ear device **out of the ear** for the first second; stop with Ctrl+C on anything loud. Do not change Windows settings except where a step says so, and note the original value first so it can be restored.
 

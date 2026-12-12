@@ -9,10 +9,20 @@ Sonicast is cross-platform by design and Windows-first in implementation. The Wi
 | `Sonicast.Core` | `net10.0` | Audio contracts, tone source, bounded broadcast ring, channel mapping, gain, endpoint pipelines, routing rules, lifecycle and diagnostics |
 | `Sonicast.Audio.Windows` | `net10.0-windows` | WASAPI endpoint discovery, metadata and notifications, process and endpoint loopback, render clients, format conversion and probes, COM ownership and MMCSS |
 | `Sonicast.Cli` | `net10.0-windows` | Selects the backend and wires the source, sinks, and endpoint events into the engine |
+| `Sonicast.Desktop` | `net10.0-windows` | Avalonia views and MVVM, desktop lifetime, local preferences, calibration and a Windows audio-session host |
 | `Sonicast.Core.Tests` | `net10.0` | Portable unit tests and synthetic integration tests |
 | `Sonicast.Audio.Windows.Tests` | `net10.0-windows` | Deterministic Windows backend and CLI tests, plus opt-in non-audible WASAPI device tests |
+| `Sonicast.Desktop.Tests` | `net10.0-windows` | ViewModel, settings, session ownership and synthetic engine integration tests |
 
-The host references Core and its selected backend. Backends reference Core for `IAudioSource`, `IFrameWriter`, `IRenderSink`, `IEndpointCatalog`, `IEndpointEvents`, and the associated value types. Core has no package or project dependency on a backend. Future PipeWire and Core Audio hosts can use those contracts and document differences in capabilities and scheduling when their backends are designed. The future Avalonia UI interacts with the engine through commands and immutable snapshots.
+Each host references Core and its selected backend. Backends reference Core for `IAudioSource`, `IFrameWriter`, `IRenderSink`, `IEndpointCatalog`, `IEndpointEvents`, and the associated value types. Core has no package or project dependency on a backend. Future PipeWire and Core Audio hosts can use those contracts and document differences in capabilities and scheduling when their backends are designed.
+
+## Desktop session boundary
+
+The ViewModel uses a desktop audio contract for discovery and playback. The Windows host validates current endpoints with Core routing rules, verifies native output roles and creates WASAPI adapters behind that contract. A dedicated control thread owns the shared CLI/Desktop engine lease, endpoint event subscription and engine from startup through cleanup. Default-output event handlers only mark the routes for revalidation. Capture and render processing stay on their existing threads.
+
+The UI publishes an effective gain vector based on the master and individual volume controls. Each pipeline applies its latest gain with a short block ramp before the limiter. A capture adapter publishes a scalar interval peak without copying samples or allocating on the capture thread. The control thread publishes immutable engine snapshots for diagnostics and synchronization status. The UI polls only while a session starts, runs or stops.
+
+The desktop process has a separate named activation signal and single-instance mutex. `%LOCALAPPDATA%\Sonicast\desktop.json` stores desktop preferences and window placement with atomic replacement. Both hosts use the existing calibration profile format and directory, including its endpoint fingerprint and evidence checks.
 
 ## Endpoints and audio path
 
