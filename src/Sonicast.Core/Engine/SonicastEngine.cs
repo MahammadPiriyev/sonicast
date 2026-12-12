@@ -171,7 +171,7 @@ public sealed class SonicastEngine : IDisposable
 
             var capacity = RingCapacityFrames(_options, format.SampleRate);
             target = Math.Clamp((int)(format.SampleRate * _options.TargetLatencyMilliseconds / 1000), 1, capacity / 2);
-            _ring = new BroadcastRing(format.Channels, capacity);
+            _ring = new BroadcastRing(format.Channels, capacity, format.SampleRate);
             _captureFormat = format;
         }
         catch (Exception ex)

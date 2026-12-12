@@ -504,6 +504,9 @@ public sealed class EndpointPipeline : IDisposable
         var controlInterval = Math.Max(1L, Stopwatch.Frequency / 10);
         var ratio = 1d;
         var processedSinceControl = 0L;
+        // Render-request timeline filter: removes this thread's wake jitter from the controller's sampling instant.
+        var renderClock = sync is not null ? new StreamClockFilter(_renderFormat.Value.SampleRate) : null;
+        var requestedFrames = 0L;
         var lastUnderrun = 0L;
         var lastOverrun = 0L;
 
@@ -552,6 +555,8 @@ public sealed class EndpointPipeline : IDisposable
             else
             {
                 sync.NoteRequestFrames(frames);
+                requestedFrames += frames;
+                renderClock!.Observe(requestedFrames, now);
                 if (now >= nextControl)
                 {
                     var requestedTarget = Volatile.Read(ref _requestedTarget);
@@ -563,7 +568,8 @@ public sealed class EndpointPipeline : IDisposable
                     }
 
                     var rate = _renderFormat.Value.SampleRate;
-                    var measuredFill = CaptureTimeline.EstimateBufferedFrames(_ring, reader, rate, now);
+                    var requestTime = renderClock.Read() is { } rt ? rt.TimestampOf(requestedFrames) : now;
+                    var measuredFill = CaptureTimeline.EstimateBufferedFrames(_ring, reader, rate, now, requestTime);
                     ratio = sync.Update(measuredFill, processedSinceControl / (double)rate,
                         reader.IsPlaying, now);
                     processedSinceControl = 0;

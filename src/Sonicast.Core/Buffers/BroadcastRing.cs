@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Sonicast.Core.Audio;
+using Sonicast.Core.Synchronization;
 
 namespace Sonicast.Core.Buffers;
 
@@ -41,6 +42,9 @@ public sealed class BroadcastRing : IFrameWriter
     private long _framesReserved;
     private long _lastCaptureTimestamp;
 
+    // Owned; updated by the producer thread on every write, read by any thread. Null when no sample rate is known.
+    private readonly StreamClockFilter? _captureClock;
+
     /// <summary>Creates a ring and preallocates all of its storage.</summary>
     /// <param name="channels">Interleaved channel count; must be positive.</param>
     /// <param name="capacityFrames">Capacity in frames; must be at least 2. Size it from the largest expected
@@ -48,7 +52,18 @@ public sealed class BroadcastRing : IFrameWriter
     /// <exception cref="ArgumentOutOfRangeException">An argument is out of range or the total sample count
     /// overflows.</exception>
     public BroadcastRing(int channels, int capacityFrames)
+        : this(channels, capacityFrames, 0)
     {
+    }
+
+    /// <summary>Creates a ring that also filters its capture publication timeline.</summary>
+    /// <param name="channels">Interleaved channel count; must be positive.</param>
+    /// <param name="capacityFrames">Capacity in frames; must be at least 2.</param>
+    /// <param name="sampleRate">Nominal capture sample rate for <see cref="GetFilteredCaptureTimeline"/>; 0 disables
+    /// the filter.</param>
+    public BroadcastRing(int channels, int capacityFrames, int sampleRate)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(sampleRate);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(channels);
         ArgumentOutOfRangeException.ThrowIfLessThan(capacityFrames, 2);
 
@@ -63,6 +78,7 @@ public sealed class BroadcastRing : IFrameWriter
         CapacityFrames = capacityFrames;
         OverrunGuardFrames = Math.Max(1, capacityFrames / 8);
         _samples = new float[totalSamples];
+        _captureClock = sampleRate > 0 ? new StreamClockFilter(sampleRate) : null;
     }
 
     /// <summary>Interleaved channel count.</summary>
@@ -111,6 +127,15 @@ public sealed class BroadcastRing : IFrameWriter
         return null;
     }
 
+    /// <summary>
+    /// Reads the jitter-filtered capture timeline (see <see cref="StreamClockFilter"/>), or null when the ring has
+    /// no sample rate or the filter has not settled since the last discontinuity.
+    /// </summary>
+    public FilteredTimeline? GetFilteredCaptureTimeline() => _captureClock?.Read();
+
+    /// <summary>Number of capture timeline discontinuities seen by the filter (0 without a filter).</summary>
+    public int CaptureTimelineRestarts => _captureClock?.Restarts ?? 0;
+
     /// <summary>Sample storage, for <see cref="RingReader"/> only.</summary>
     internal float[] Samples => _samples;
 
@@ -157,9 +182,11 @@ public sealed class BroadcastRing : IFrameWriter
         }
 
         // Timestamp the end of the copy; this is host publication time, not device acquisition time.
-        Volatile.Write(ref _lastCaptureTimestamp, Stopwatch.GetTimestamp());
+        var timestamp = Stopwatch.GetTimestamp();
+        Volatile.Write(ref _lastCaptureTimestamp, timestamp);
         // Release: samples and timestamp become visible before FramesWritten to acquiring readers.
         Volatile.Write(ref _framesWritten, end);
+        _captureClock?.Observe(end, timestamp);
     }
 
     /// <summary>
