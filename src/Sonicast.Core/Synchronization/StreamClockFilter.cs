@@ -43,8 +43,8 @@ public readonly record struct FilteredTimeline(
 /// The error fed to the loop is limited to three times its running mean absolute value (at least
 /// <see cref="MinimumErrorBoundSeconds"/>): a single late wake-up (a descheduled thread, a 28 ms hiccup) then moves
 /// the timeline by a bounded amount instead of starting a slow ringing that every reader would follow.
-/// A prediction error beyond <see cref="ResetErrorSeconds"/> (a capture gap, a stall, a timeline jump) restarts
-/// the loop from the new observation.
+/// A prediction error or an observation interval beyond <see cref="ResetErrorSeconds"/> (a capture gap, a stall,
+/// a timeline jump) restarts the loop from the new observation.
 /// </remarks>
 public sealed class StreamClockFilter
 {
@@ -54,8 +54,12 @@ public sealed class StreamClockFilter
     /// <summary>Initial loop bandwidth.</summary>
     public const double InitialBandwidthHz = 2.0;
 
-    /// <summary>Prediction error that is treated as a discontinuity, not jitter.</summary>
-    public const double ResetErrorSeconds = 0.1;
+    /// <summary>
+    /// Prediction error, or interval between observations, treated as a discontinuity rather than jitter. It is below
+    /// the 50 ms freshness limit of <see cref="CaptureTimeline"/>, so a gap is never folded into the loop as jitter
+    /// once readers trust the timeline again.
+    /// </summary>
+    public const double ResetErrorSeconds = 0.04;
 
     /// <summary>Seconds of filtered time before the timeline is reported as settled.</summary>
     public const double SettleSeconds = 1.0;
@@ -75,6 +79,7 @@ public sealed class StreamClockFilter
     private double _time;          // seconds (Stopwatch timestamp × tick)
     private double _period;        // seconds per frame
     private double _runSeconds;
+    private double _lastObservation;  // seconds
     private double _errorScale = InitialErrorScaleSeconds; // running mean |error|
 
     // Seqlock publication for readers on other threads.
@@ -112,7 +117,8 @@ public sealed class StreamClockFilter
         double block = frames * _period;
         double predicted = _time + block;
         double error = now - predicted;
-        if (Math.Abs(error) > ResetErrorSeconds || block > ResetErrorSeconds * 10)
+        if (Math.Abs(error) > ResetErrorSeconds || now - _lastObservation > ResetErrorSeconds ||
+            block > ResetErrorSeconds * 10)
         {
             Restart(endFrames, now, timestamp, counted: true);
             return;
@@ -134,6 +140,7 @@ public sealed class StreamClockFilter
             _nominalSecondsPerFrame * (1 - MaximumRateDeviation),
             _nominalSecondsPerFrame * (1 + MaximumRateDeviation));
         _frames = endFrames;
+        _lastObservation = now;
         Publish(timestamp);
     }
 
@@ -180,7 +187,9 @@ public sealed class StreamClockFilter
         _initialized = true;
         _frames = endFrames;
         _time = now;
+        _lastObservation = now;
         _runSeconds = 0;
+        _errorScale = InitialErrorScaleSeconds;
         // Keep the learned period across a gap: the capture clock did not change, only the stream position did.
         Publish(timestamp);
     }

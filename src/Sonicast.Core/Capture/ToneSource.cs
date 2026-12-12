@@ -28,6 +28,7 @@ public sealed class ToneSource : IAudioSource
     private const double LeadSeconds = 0.010;     // stay slightly ahead of real time
     private const double FadeInSeconds = 0.050;
     private const double BeepEdgeSeconds = 0.002;
+    private const double MaximumCatchUpSeconds = 0.1;
 
     private readonly int _blockFrames;
     private readonly long _beepPeriodFrames;      // 0: continuous tone
@@ -222,6 +223,14 @@ public sealed class ToneSource : IAudioSource
             {
                 // Write every block whose time (minus the lead) has come, then wait for the next block boundary.
                 var due = (long)((((Stopwatch.GetTimestamp() - start) / (double)Stopwatch.Frequency) + LeadSeconds) * rate);
+                if (due - produced > MaximumCatchUpSeconds * rate)
+                {
+                    // After a long stall (suspend, debugger) restart the schedule instead of flooding the readers with
+                    // every missed block; the waveform stays continuous, only its timeline moves.
+                    start += (long)((due - produced - _blockFrames) * ticksPerFrame);
+                    due = produced + _blockFrames;
+                }
+
                 while (produced + _blockFrames <= due && !_stopRequested)
                 {
                     Generate(_block, produced);

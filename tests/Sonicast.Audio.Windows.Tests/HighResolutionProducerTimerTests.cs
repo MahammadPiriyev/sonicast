@@ -6,7 +6,9 @@ namespace Sonicast.Audio.Windows.Tests;
 
 public sealed class HighResolutionProducerTimerTests(ITestOutputHelper output)
 {
+    // Wall-clock timing on the local machine; kept out of hosted CI runs with the hardware tests.
     [Fact]
+    [Trait("Category", "Hardware")]
     public void WaitsForTenMillisecondBlocksWithoutTimerTickBursts()
     {
         using var timer = new HighResolutionProducerTimer();

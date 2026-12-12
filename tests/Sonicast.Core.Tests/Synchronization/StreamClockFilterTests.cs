@@ -146,6 +146,29 @@ public sealed class StreamClockFilterTests(ITestOutputHelper output)
         Assert.Equal(2, filter.Restarts);
     }
 
+    [Theory]
+    [InlineData(0.060)]
+    [InlineData(0.090)]
+    public void AGapLongerThanTheFreshnessLimitRestartsInsteadOfBendingTheTimeline(double gap)
+    {
+        // Endpoint loopback publishes nothing while nothing plays: a short gap must not enter the loop as jitter.
+        var filter = new StreamClockFilter(Rate);
+        long frames = 0;
+        double t = 1;
+        for (int i = 0; i < 500; i++)
+        {
+            frames += 480;
+            t += 0.010;
+            filter.Observe(frames, Ticks(t));
+        }
+
+        t += gap;
+        frames += 480;
+        filter.Observe(frames, Ticks(t));
+        Assert.Equal(1, filter.Restarts);
+        Assert.Null(filter.Read());
+    }
+
     [Fact]
     public void ObserveAndReadDoNotAllocate()
     {
