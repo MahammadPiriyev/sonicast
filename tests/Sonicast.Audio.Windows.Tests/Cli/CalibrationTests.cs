@@ -239,6 +239,17 @@ public sealed class CalibrationTests : IDisposable
     }
 
     [Fact]
+    public void OnlyMeasuredOutputLatenciesAreReportedAsMeasured()
+    {
+        var store = new CalibrationStore(_root);
+        store.Set("pair", First, 0, null, Now, 150, CalibrationStore.EvidenceEstimated);
+        store.Set("pair", Second, 0, null, Now, 12, CalibrationStore.EvidenceMeasured);
+        var options = SyncCommandOptions.Parse(ParsedArgs.Parse(["start", "--sync", "--profile", "pair"]));
+        var measured = options.ResolveMeasuredOutputLatencyIds([First, Second], store, Now);
+        Assert.Equal([Second.Id], measured);
+    }
+
+    [Fact]
     public void CalibrateSetValidatesOutputLatencyOptions()
     {
         var catalog = new FakeCatalog(First);

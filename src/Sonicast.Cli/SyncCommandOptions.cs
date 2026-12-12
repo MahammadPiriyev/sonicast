@@ -88,6 +88,31 @@ internal sealed record SyncCommandOptions(bool Enabled, IReadOnlyList<string> De
         return result;
     }
 
+    /// <summary>Endpoint IDs among <see cref="ResolveOutputLatencies"/> whose stored latency was measured.</summary>
+    public IReadOnlySet<string> ResolveMeasuredOutputLatencyIds(
+        IReadOnlyList<EndpointInfo> targets, CalibrationStore? store, DateTimeOffset now)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (Profile is not { } profileName || store is null)
+        {
+            return result;
+        }
+
+        var profile = store.Read(profileName);
+        foreach (var endpoint in targets)
+        {
+            if (profile.Entries.TryGetValue(CalibrationStore.Key(endpoint.Id), out var entry) &&
+                entry.OutputLatencyMilliseconds is not null &&
+                entry.OutputLatencyEvidence == CalibrationStore.EvidenceMeasured &&
+                CalibrationStore.InvalidReason(entry, endpoint, now) is null)
+            {
+                result.Add(endpoint.Id);
+            }
+        }
+
+        return result;
+    }
+
     public IReadOnlyDictionary<string, double> Resolve(
         EndpointResolver resolver,
         IReadOnlyList<EndpointInfo> targets,

@@ -120,9 +120,10 @@ public sealed class EngineSyncModeTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void VideoSyncReportsTheSlowestPresentationWithHonestEvidence(bool calibrateAll)
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void VideoSyncReportsTheSlowestPresentationWithHonestEvidence(bool calibrateAll, bool measured)
     {
         var calibration = new Dictionary<string, double> { [EngineRig.Id(1)] = 150 };
         if (calibrateAll)
@@ -130,20 +131,27 @@ public sealed class EngineSyncModeTests
             calibration[EngineRig.Id(0)] = 12;
         }
 
-        var snapshot = StartPair(SyncMode.VideoSync, calibration, new Dictionary<string, double>(), waitForAudio: true);
+        var measuredIds = measured ? calibration.Keys.ToHashSet() : [];
+        var snapshot = StartPair(SyncMode.VideoSync, calibration, new Dictionary<string, double>(), waitForAudio: true,
+            measuredIds);
         Assert.NotNull(snapshot.AudioVideoOffsetMilliseconds);
         Assert.Equal(snapshot.Endpoints.Max(e => e.PresentationLatencyMilliseconds!.Value), snapshot.AudioVideoOffsetMilliseconds!.Value, 9);
-        Assert.Equal(calibrateAll ? LatencyEvidence.Calibrated : LatencyEvidence.Estimated, snapshot.AudioVideoOffsetEvidence);
+        // Calibrated only when every active endpoint has a physically measured output latency.
+        Assert.Equal(calibrateAll && measured ? LatencyEvidence.Calibrated : LatencyEvidence.Estimated,
+            snapshot.AudioVideoOffsetEvidence);
         Assert.NotEqual(LatencyEvidence.Measured, snapshot.AudioVideoOffsetEvidence);
         // VideoSync aligns exactly like Synchronized.
         Assert.Equal(calibrateAll ? 158 : 170, snapshot.Endpoints[0].SyncAddedDelayMilliseconds, 9);
     }
 
-    [Fact]
-    public void LatencyBreakdownLabelsEveryStageAndSumsTheKnownOnes()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LatencyBreakdownLabelsEveryStageAndSumsTheKnownOnes(bool measured)
     {
         var calibration = new Dictionary<string, double> { [EngineRig.Id(1)] = 150 };
-        var snapshot = StartPair(SyncMode.Synchronized, calibration, new Dictionary<string, double>(), waitForAudio: true);
+        var snapshot = StartPair(SyncMode.Synchronized, calibration, new Dictionary<string, double>(), waitForAudio: true,
+            measured ? calibration.Keys.ToHashSet() : []);
         foreach (var endpoint in snapshot.Endpoints)
         {
             Assert.Equal(new[] { "ring", "resampler", "limiter", "sync-offset", "device-buffer", "os-stream", "transport", "acoustic" },
@@ -162,7 +170,10 @@ public sealed class EngineSyncModeTests
         Assert.Equal(LatencyEvidence.Unobservable, plain.Single(s => s.Stage == "acoustic").Evidence);
         Assert.Equal(LatencyEvidence.Measured, plain.Single(s => s.Stage == "device-buffer").Evidence);
         var calibrated = snapshot.Endpoints[1].Latency.Single(s => s.Stage == "transport");
-        Assert.Equal(new LatencyComponent("transport", 150, LatencyEvidence.Calibrated), calibrated);
+        // A user estimate is never shown as calibrated.
+        var outputEvidence = measured ? LatencyEvidence.Calibrated : LatencyEvidence.Estimated;
+        Assert.Equal(new LatencyComponent("transport", 150, outputEvidence), calibrated);
+        Assert.Equal(outputEvidence, snapshot.Endpoints[1].Latency.Single(s => s.Stage == "acoustic").Evidence);
         // Without synchronization the limiter stage is still reported; it is the same delay on every endpoint.
         using var legacy = new EngineRig(1);
         Assert.Equal(EngineStartResult.Started, legacy.Start());
@@ -217,13 +228,14 @@ public sealed class EngineSyncModeTests
     }
 
     private static EngineSnapshot StartPair(SyncMode mode, Dictionary<string, double> calibration,
-        Dictionary<string, double> manual, bool waitForAudio = false)
+        Dictionary<string, double> manual, bool waitForAudio = false, HashSet<string>? measured = null)
     {
         using var rig = new EngineRig(0, new EngineOptions
         {
             Synchronize = true,
             SyncMode = mode,
             EndpointOutputLatencyMilliseconds = calibration,
+            MeasuredOutputLatencyEndpointIds = measured ?? [],
             EndpointDelayMilliseconds = manual,
         });
         rig.Sinks.Add(new FakeRenderSink(EngineRig.Id(0), bufferFrames: 960) { StreamLatency = 5 });

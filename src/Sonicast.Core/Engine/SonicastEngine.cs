@@ -191,7 +191,9 @@ public sealed class SonicastEngine : IDisposable
                 StallFaultMilliseconds = _options.StallFaultMilliseconds,
             });
             _pipelines.Add(pipeline);
-            pipeline.SetCalibratedOutputLatency(_outputLatencies.TryGetValue(sink.EndpointId, out var output) ? output : null);
+            pipeline.SetCalibratedOutputLatency(
+                _outputLatencies.TryGetValue(sink.EndpointId, out var output) ? output : null,
+                _options.MeasuredOutputLatencyEndpointIds.Contains(sink.EndpointId));
             if (string.Equals(capturedEndpointId, sink.EndpointId, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(_options.CapturedEndpointId, sink.EndpointId, StringComparison.OrdinalIgnoreCase))
             {
@@ -605,7 +607,8 @@ public sealed class SonicastEngine : IDisposable
             }
 
             slowest = Math.Max(slowest ?? double.NegativeInfinity, presentation);
-            calibrated &= _outputLatencies.ContainsKey(endpoint.EndpointId);
+            calibrated &= _outputLatencies.ContainsKey(endpoint.EndpointId) &&
+                _options.MeasuredOutputLatencyEndpointIds.Contains(endpoint.EndpointId);
         }
 
         return slowest is { } value

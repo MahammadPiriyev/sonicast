@@ -155,6 +155,7 @@ internal static class StartCommand
         var endpointDelays = synchronization.Resolve(resolver, decision.Targets, calibrationStore,
             now, message => Console.WriteLine("WARNING: " + message));
         var outputLatencies = synchronization.ResolveOutputLatencies(decision.Targets, calibrationStore, now);
+        var measuredOutputLatencies = synchronization.ResolveMeasuredOutputLatencyIds(decision.Targets, calibrationStore, now);
 
         if (synchronization.Enabled)
         {
@@ -180,7 +181,7 @@ internal static class StartCommand
 
         var renderSinks = new List<WasapiRenderSink>();
         using var engine = CreateEngine(backend, kind, allowNative, sourceEndpoint, appProcessId, decision, gains, latencyMs, frequency,
-            (float)amplitude, synchronization, endpointDelays, outputLatencies, renderSinks);
+            (float)amplitude, synchronization, endpointDelays, outputLatencies, measuredOutputLatencies, renderSinks);
         using var cancel = new CancellationTokenSource();
         ConsoleCancelEventHandler onCancel = (_, e) =>
         {
@@ -226,6 +227,7 @@ internal static class StartCommand
         SyncCommandOptions synchronization,
         IReadOnlyDictionary<string, double> endpointDelays,
         IReadOnlyDictionary<string, double> outputLatencies,
+        IReadOnlySet<string> measuredOutputLatencies,
         List<WasapiRenderSink> renderSinks)
     {
         // The low-latency render path is opt in, per endpoint, and only with --sync --mode low-latency.
@@ -269,6 +271,7 @@ internal static class StartCommand
                 SyncMode = synchronization.Mode,
                 EndpointDelayMilliseconds = endpointDelays,
                 EndpointOutputLatencyMilliseconds = outputLatencies,
+                MeasuredOutputLatencyEndpointIds = measuredOutputLatencies,
             });
         }
         catch

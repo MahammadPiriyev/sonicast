@@ -49,6 +49,13 @@ public sealed record EngineOptions
     public IReadOnlyDictionary<string, double> EndpointOutputLatencyMilliseconds { get; init; } =
         new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Endpoint IDs whose <see cref="EndpointOutputLatencyMilliseconds"/> value came from a physical measurement.
+    /// Other supplied values are user estimates and are labelled <see cref="Diagnostics.LatencyEvidence.Estimated"/>.
+    /// </summary>
+    public IReadOnlySet<string> MeasuredOutputLatencyEndpointIds { get; init; } =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Optional per-endpoint gain in [0, 1], keyed by exact endpoint ID; default 1.</summary>
     public IReadOnlyDictionary<string, float> Gains { get; init; } = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
 

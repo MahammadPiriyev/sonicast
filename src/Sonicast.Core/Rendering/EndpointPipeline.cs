@@ -25,6 +25,7 @@ public sealed class EndpointPipeline : IDisposable
     private ChannelMapper? _mapper;
     private SamplePeakLimiter? _limiter;              // render thread only after Start
     private double? _calibratedOutputLatencyMs;
+    private bool _outputLatencyMeasured;
     private AudioFormat? _renderFormat;
     private double? _estimatedStreamLatencyMs;
     private float[] _readScratch = [];
@@ -140,7 +141,11 @@ public sealed class EndpointPipeline : IDisposable
     internal double LimiterLatencyMilliseconds => _limiter?.LatencyMilliseconds ?? 0;
 
     /// <summary>Calibrated output latency beyond the OS stream (transport through acoustic), or null if unknown.</summary>
-    internal void SetCalibratedOutputLatency(double? milliseconds) => _calibratedOutputLatencyMs = milliseconds;
+    internal void SetCalibratedOutputLatency(double? milliseconds, bool measured = false)
+    {
+        _calibratedOutputLatencyMs = milliseconds;
+        _outputLatencyMeasured = milliseconds is not null && measured;
+    }
 
     /// <summary>
     /// Explains why a synchronized target does not fit, or returns null when it fits. Uses the reader's own
@@ -365,6 +370,8 @@ public sealed class EndpointPipeline : IDisposable
         var baseTarget = _synchronizer is not null ? _syncBaseTarget : adopted;
         var delivered = Interlocked.Read(ref _framesDelivered) > 0;
         var calibrated = _calibratedOutputLatencyMs;
+        // Only a physically measured value is Calibrated; a user-supplied estimate stays Estimated.
+        var outputEvidence = _outputLatencyMeasured ? LatencyEvidence.Calibrated : LatencyEvidence.Estimated;
         return
         [
             new("ring", baseTarget * 1000.0 / rate, queueEvidence),
@@ -381,10 +388,10 @@ public sealed class EndpointPipeline : IDisposable
                 : new("os-stream", null, LatencyEvidence.Unobservable),
             // A calibration covers everything after the OS stream; it is reported once, under transport.
             calibrated is { } output
-                ? new("transport", output, LatencyEvidence.Calibrated)
+                ? new("transport", output, outputEvidence)
                 : new("transport", null, LatencyEvidence.Unobservable),
             calibrated is not null
-                ? new("acoustic", 0, LatencyEvidence.Calibrated)
+                ? new("acoustic", 0, outputEvidence)
                 : new("acoustic", null, LatencyEvidence.Unobservable),
         ];
     }
