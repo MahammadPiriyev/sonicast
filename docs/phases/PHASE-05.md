@@ -44,6 +44,14 @@ Synthetic integration exercised the Core engine with a tone producer and in-memo
 dotnet run --project .\src\Sonicast.Desktop\Sonicast.Desktop.csproj -c Release
 ```
 
+## Connect and disconnect
+
+Choose a source in Overview and press **Connect** beside an available output in Overview or Devices. The app starts the session immediately. The device reads **Connected** when its engine pipeline is running. During startup the row reads **Connecting…**. Windows default outputs continue playing directly and remain protected.
+
+Connecting another output or disconnecting one of several outputs rebuilds the session using the current source and the updated output set. This can briefly interrupt playback on the remaining outputs. If a replacement session fails to start, the app attempts to restore the previous outputs. Disconnecting the last output stops the session. Windows handles Bluetooth pairing and hardware connections.
+
+The Debug and Release build commands above passed with zero warnings and errors. The Release deterministic command passed 491 cases, with zero failures or skips, including simulated route changes and restoration after a failed connection. The running desktop displayed Connected for a Windows output. The hardware-trait suite was last run for the initial Phase 05 verification.
+
 ## Open limitations
 
 - Windows process loopback requires build 20348 or later. The desktop source picker shows applications with visible top-level windows. The CLI can address a background process by PID. Original Windows playback remains outside the desktop engine.

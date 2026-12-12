@@ -65,7 +65,7 @@
           <StackPanel Spacing="23" Margin="32,27,32,30" MaxWidth="1020">
             <StackPanel Spacing="4">
               <TextBlock Classes="display" Text="Overview" />
-              <TextBlock Classes="help" Text="Choose a source and send it to your output devices." />
+              <TextBlock Classes="help" Text="Choose a source, then connect an output to start listening." />
               <TextBlock Text="{Binding SynchronizationStatus}" IsVisible="{Binding Running}"
                          Foreground="{DynamicResource Signal}" />
             </StackPanel>
@@ -100,7 +100,7 @@
             <StackPanel Spacing="9">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Classes="section" Text="Output devices" />
-                <TextBlock Grid.Column="1" Classes="help" Text="{Binding SelectedSummary}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Classes="help" Text="{Binding ConnectedSummary}" VerticalAlignment="Center" />
               </Grid>
               <TextBlock Classes="help" Text="Looking for output devices…" IsVisible="{Binding Loading}" />
               <TextBlock Classes="help" Text="No available mirror outputs. Connect a second device, then refresh."
@@ -109,20 +109,19 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:OutputRow">
                     <Border Classes="rule">
-                      <Grid ColumnDefinitions="*,138,39" ColumnSpacing="10">
-                        <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}" IsEnabled="{Binding CanSelect}"
-                                  AutomationProperties.Name="{Binding Name}" Padding="0" MinHeight="36"
-                                  HorizontalContentAlignment="Stretch">
-                          <StackPanel Spacing="2" Margin="8,0,0,0">
-                            <TextBlock Classes="label" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
-                            <TextBlock Classes="help" Text="{Binding RouteDetail}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
-                          </StackPanel>
-                        </CheckBox>
+                      <Grid ColumnDefinitions="*,106,35,105" ColumnSpacing="8">
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                          <TextBlock Classes="label" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                          <TextBlock Classes="help" Text="{Binding RouteDetail}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                        </StackPanel>
                         <Slider Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
                                 Value="{Binding Volume, Mode=TwoWay}" AutomationProperties.Name="{Binding Name, StringFormat='Volume for {0}'}"
                                 VerticalAlignment="Center" />
                         <TextBlock Grid.Column="2" Classes="help" Text="{Binding Volume, StringFormat='{}{0:0}%'}"
                                    TextAlignment="Right" VerticalAlignment="Center" />
+                        <Button Grid.Column="3" Content="{Binding RouteAction}" Command="{Binding RouteCommand}"
+                                CommandParameter="{Binding}" AutomationProperties.Name="{Binding RouteActionName}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalAlignment="Center" />
                       </Grid>
                     </Border>
                   </DataTemplate>
@@ -242,14 +241,14 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:OutputRow">
                   <Border Classes="rule">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                    <Grid ColumnDefinitions="*,105" ColumnSpacing="12">
                       <StackPanel Spacing="3">
                         <TextBlock Classes="label" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
-                        <TextBlock Classes="help" Text="{Binding Detail}" />
-                        <TextBlock Classes="help" Text="{Binding LiveStatus}" IsVisible="{Binding !!LiveStatus}" />
+                        <TextBlock Classes="help" Text="{Binding RouteDetail}" />
                       </StackPanel>
-                      <CheckBox Grid.Column="1" IsChecked="{Binding Selected, Mode=TwoWay}" IsEnabled="{Binding CanSelect}"
-                                AutomationProperties.Name="{Binding Name, StringFormat='Select {0}'}" VerticalAlignment="Center" />
+                      <Button Grid.Column="1" Content="{Binding RouteAction}" Command="{Binding RouteCommand}"
+                              CommandParameter="{Binding}" AutomationProperties.Name="{Binding RouteActionName}"
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" VerticalAlignment="Center" />
                     </Grid>
                   </Border>
                 </DataTemplate>

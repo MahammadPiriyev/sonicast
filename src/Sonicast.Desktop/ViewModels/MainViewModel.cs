@@ -24,6 +24,7 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
     private Action? _requestStop;
     private PlaybackRun? _run;
     private Task? _playbackTask;
+    private ApplicationSource? _sessionSource;
     private OutputRow[] _runningOutputs = [];
     private EngineSnapshot? _snapshot;
     private bool _captureSupported;
@@ -33,6 +34,7 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _starting;
     [ObservableProperty] private bool _running;
     [ObservableProperty] private bool _stopping;
+    [ObservableProperty] private bool _changingRoutes;
     [ObservableProperty] private bool _profileBusy;
     [ObservableProperty] private bool _closing;
     [ObservableProperty] private string? _error;
@@ -91,8 +93,8 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool ShowDevices => Page == 2;
     public bool ShowDiagnostics => Page == 3;
     public bool ShowSettings => Page == 4;
-    public bool CanConfigure => !Loading && !Starting && !Running && !Stopping && !ProfileBusy && !Closing;
-    public bool CanRefresh => !Loading && !Starting && !Stopping && !Closing;
+    public bool CanConfigure => !Loading && !Starting && !Running && !Stopping && !ChangingRoutes && !ProfileBusy && !Closing;
+    public bool CanRefresh => !Loading && !Starting && !Stopping && !ChangingRoutes && !Closing;
     public bool CanCalibrate => CanConfigure && Synchronize;
     public bool HasDevices => Devices.Count > 0;
     public bool HasNoDevices => !Loading && !HasDevices;
@@ -104,9 +106,10 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool HasSettingsWarning => !string.IsNullOrWhiteSpace(SettingsWarning);
     public bool HasNotice => !string.IsNullOrWhiteSpace(SessionNotice);
     public bool HasProfileStatus => !string.IsNullOrWhiteSpace(ProfileStatus);
-    public string Status => Closing ? "Quitting" : Stopping ? "Stopping" : Starting ? "Starting" : Running ? "Playing" : "Ready";
+    public string Status => Closing ? "Quitting" : ChangingRoutes ? "Updating outputs" : Stopping ? "Stopping" :
+        Starting ? "Starting" : Running ? "Playing" : "Ready";
     public string StartStopLabel => Stopping || Running ? "Stop" : Starting ? "Cancel" : "Start";
-    public string SelectedSummary => $"{Outputs.Count(output => output.Selected)} selected";
+    public string ConnectedSummary => $"{Devices.Count(output => output.Connected)} connected";
     public string LevelText => Peak > 0.0001 ? $"{20 * Math.Log10(Peak):0} dBFS" : "−∞ dBFS";
     public string SynchronizationStatus => !Running ? "No active session" :
         _snapshot?.Endpoints.Any(endpoint => endpoint.State == PipelineState.MutedNative) == true
@@ -142,7 +145,7 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
             }
 
             Devices = inventory.Outputs.Select(endpoint => new OutputRow(endpoint,
-                _outputPreferences.GetValueOrDefault(endpoint.Id) ?? new OutputPreference())).ToArray();
+                _outputPreferences.GetValueOrDefault(endpoint.Id) ?? new OutputPreference(), ChangeRouteCommand)).ToArray();
             // Keep a disconnected selection visible for the duration of its current session.
             Outputs = Running
                 ? Devices.Where(row => row.Eligible || _runningOutputs.Any(output => output.Endpoint.Id == row.Endpoint.Id)).ToArray()
@@ -156,7 +159,6 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
                 ?? Outputs.FirstOrDefault(row => row.Selected) ?? Outputs.FirstOrDefault();
             UpdateLiveRows();
             UpdateAvailability();
-            OnPropertyChanged(nameof(SelectedSummary));
             if (!_captureSupported)
             {
                 Error = "System and application capture require Windows build 20348 or later.";
@@ -184,25 +186,25 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public bool CanTogglePlayback() => !Closing && ((Running || Starting) && !Stopping ||
+    public bool CanTogglePlayback() => !Closing && !ChangingRoutes && ((Running || Starting) && !Stopping ||
         CanConfigure && _captureSupported && Source is not null && Outputs.Any(output => output.Selected));
 
     [RelayCommand(CanExecute = nameof(CanTogglePlayback), AllowConcurrentExecutions = true)]
     private Task TogglePlaybackAsync()
     {
+        if (!CanTogglePlayback())
+        {
+            return Task.CompletedTask;
+        }
+
         if (Running || Starting)
         {
             StopPlayback();
             return Task.CompletedTask;
         }
 
-        if (CanTogglePlayback())
-        {
-            _playbackTask = PlayAsync();
-            return _playbackTask;
-        }
-
-        return Task.CompletedTask;
+        _playbackTask = PlayAsync(Source!, Outputs.Where(output => output.Selected).ToArray());
+        return _playbackTask;
     }
 
     [RelayCommand(CanExecute = nameof(CanStopPlayback))]
@@ -215,22 +217,122 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private bool CanStopPlayback() => !Stopping && (Starting || Running);
+    private bool CanStopPlayback() => !ChangingRoutes && !Stopping && (Starting || Running);
 
-    private async Task PlayAsync()
+    private bool CanChangeRoute(OutputRow? output) => !Loading && !Starting && !Stopping && !ChangingRoutes &&
+        !ProfileBusy && !Closing && _captureSupported && (Running ? _sessionSource : Source) is not null &&
+        output is not null && Devices.Contains(output) && (output.Connected || output.Eligible);
+
+    [RelayCommand(CanExecute = nameof(CanChangeRoute))]
+    private async Task ChangeRouteAsync(OutputRow? output)
+    {
+        if (!CanChangeRoute(output) || output is null)
+        {
+            return;
+        }
+
+        var source = Running ? _sessionSource! : Source!;
+        var disconnecting = output.Connected;
+        var previous = Devices.Where(row => row.Connected && row.Eligible).ToArray();
+        var desired = disconnecting ? previous.Where(row => row != output).ToArray() : [.. previous, output];
+        ChangingRoutes = true;
+        output.PendingStatus = disconnecting ? "Disconnecting…" : "Connecting…";
+        Error = null;
+        output.ConnectionFailed = false;
+        try
+        {
+            if (Running)
+            {
+                StopPlayback();
+                await (_playbackTask ?? Task.CompletedTask);
+            }
+
+            if (Closing)
+            {
+                return;
+            }
+
+            if (desired.Length == 0)
+            {
+                RememberRoutes(output);
+                return;
+            }
+
+            if (!await StartRouteSessionAsync(source, desired))
+            {
+                if (Closing)
+                {
+                    return;
+                }
+
+                var failure = Error ?? "The audio session could not start.";
+                var restored = previous.Length > 0 && await StartRouteSessionAsync(source, previous);
+                Error = $"Could not {(disconnecting ? "disconnect" : "connect")} {output.Name}. {failure}" +
+                    (restored ? " Previous outputs were restored." : string.Empty);
+                if (!disconnecting)
+                {
+                    output.ConnectionFailed = true;
+                }
+
+                return;
+            }
+
+            if (!disconnecting && !output.Connected)
+            {
+                output.ConnectionFailed = true;
+                var reason = _snapshot?.Endpoints.FirstOrDefault(endpoint => endpoint.EndpointId == output.Endpoint.Id)?.Error;
+                Error = string.IsNullOrWhiteSpace(reason) ? $"Could not connect {output.Name}." :
+                    $"Could not connect {output.Name}. {reason}";
+            }
+
+            RememberRoutes(output);
+        }
+        finally
+        {
+            output.PendingStatus = null;
+            ChangingRoutes = false;
+        }
+    }
+
+    private async Task<bool> StartRouteSessionAsync(ApplicationSource source, OutputRow[] outputs)
+    {
+        var startup = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _playbackTask = PlayAsync(source, outputs, startup);
+        var started = await startup.Task;
+        Poll();
+        return started && Running && !Closing;
+    }
+
+    private void RememberRoutes(OutputRow changedOutput)
+    {
+        foreach (var row in Devices.Where(row => row.Eligible))
+        {
+            row.Selected = row.Connected;
+        }
+
+        if (!changedOutput.Eligible && !changedOutput.Connected &&
+            _outputPreferences.TryGetValue(changedOutput.Endpoint.Id, out var preference) && preference.Selected)
+        {
+            _outputPreferences[changedOutput.Endpoint.Id] = preference with { Selected = false };
+            PreferencesChanged?.Invoke();
+        }
+    }
+
+    private async Task PlayAsync(ApplicationSource source, OutputRow[] outputs, TaskCompletionSource<bool>? startup = null)
     {
         Error = null;
         SessionNotice = null;
-        RefreshSnapshot(null);
-        _runningOutputs = Outputs.Where(output => output.Selected).ToArray();
-        var request = new PlaybackRequest(Source!, _runningOutputs.Select(output =>
+        _runningOutputs = outputs;
+        _sessionSource = source;
+        var request = new PlaybackRequest(source, outputs.Select(output =>
             new OutputRequest(output.Endpoint.Id, (float)(output.Volume / 100), output.Delay)).ToArray(),
             (float)(MasterVolume / 100), Synchronize, Mode.Mode, BufferMilliseconds, ActiveProfile);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(_exit.Token);
         _requestStop = stop.Cancel;
-        var run = new PlaybackRun(stop.Token, _exit.Token, EffectiveGains());
+        var run = new PlaybackRun(stop.Token, _exit.Token, EffectiveGains(), startup);
         _run = run;
         Starting = true;
+        RefreshSnapshot(null);
         try
         {
             await Task.Factory.StartNew(() => _audio.Play(request, run), CancellationToken.None,
@@ -248,12 +350,14 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _run = null;
             _requestStop = null;
+            _sessionSource = null;
             _runningOutputs = [];
             Starting = false;
             Running = false;
             Stopping = false;
             Peak = 0;
             Outputs = Devices.Where(output => output.Eligible).ToArray();
+            startup?.TrySetResult(false);
         }
     }
 
@@ -309,6 +413,7 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         Closing = true;
         _exit.Cancel();
         await Task.WhenAll(_playbackTask ?? Task.CompletedTask,
+            ChangeRouteCommand.ExecutionTask ?? Task.CompletedTask,
             RefreshCommand.ExecutionTask ?? Task.CompletedTask,
             SaveProfileCommand.ExecutionTask ?? Task.CompletedTask,
             RemoveProfileEntryCommand.ExecutionTask ?? Task.CompletedTask,
@@ -458,8 +563,12 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         foreach (var output in Devices)
         {
-            output.UpdateLive(_snapshot?.Endpoints.FirstOrDefault(endpoint => endpoint.EndpointId == output.Endpoint.Id));
+            output.UpdateLive(_snapshot?.Endpoints.FirstOrDefault(endpoint =>
+                string.Equals(endpoint.EndpointId, output.Endpoint.Id, StringComparison.OrdinalIgnoreCase)), Running && !Stopping);
         }
+
+        OnPropertyChanged(nameof(ConnectedSummary));
+        ChangeRouteCommand.NotifyCanExecuteChanged();
     }
 
     private float[] EffectiveGains() => _runningOutputs.Select(output =>
@@ -476,7 +585,6 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         _outputPreferences[output.Endpoint.Id] = new(output.Eligible ? output.Selected : previous.Selected, output.Volume, output.Delay);
         if (args.PropertyName == nameof(OutputRow.Selected))
         {
-            OnPropertyChanged(nameof(SelectedSummary));
             TogglePlaybackCommand.NotifyCanExecuteChanged();
         }
 
@@ -499,12 +607,8 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(StartStopLabel));
         OnPropertyChanged(nameof(SynchronizationStatus));
-        foreach (var row in Devices)
-        {
-            row.CanSelect = CanConfigure && row.Eligible;
-        }
-
         TogglePlaybackCommand.NotifyCanExecuteChanged();
+        ChangeRouteCommand.NotifyCanExecuteChanged();
         StopPlaybackCommand.NotifyCanExecuteChanged();
         RefreshCommand.NotifyCanExecuteChanged();
         NotifyProfileCommands();
@@ -529,10 +633,21 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnLoadingChanged(bool value) => UpdateAvailability();
     partial void OnStartingChanged(bool value) => UpdateAvailability();
-    partial void OnRunningChanged(bool value) => UpdateAvailability();
-    partial void OnStoppingChanged(bool value) => UpdateAvailability();
+    partial void OnRunningChanged(bool value)
+    {
+        UpdateLiveRows();
+        UpdateAvailability();
+    }
+
+    partial void OnStoppingChanged(bool value)
+    {
+        UpdateLiveRows();
+        UpdateAvailability();
+    }
+
+    partial void OnChangingRoutesChanged(bool value) => UpdateAvailability();
     partial void OnClosingChanged(bool value) => UpdateAvailability();
-    partial void OnSourceChanged(ApplicationSource? value) => TogglePlaybackCommand.NotifyCanExecuteChanged();
+    partial void OnSourceChanged(ApplicationSource? value) => UpdateAvailability();
     partial void OnErrorChanged(string? value) => OnPropertyChanged(nameof(HasError));
     partial void OnSettingsWarningChanged(string? value) => OnPropertyChanged(nameof(HasSettingsWarning));
     partial void OnSessionNoticeChanged(string? value) => OnPropertyChanged(nameof(HasNotice));

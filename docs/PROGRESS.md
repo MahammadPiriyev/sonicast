@@ -6,6 +6,8 @@ _Last updated: 2026-12-12_
 
 **Phase 05 — Windows desktop implementation and non-audible validation complete.** The Avalonia app runs the existing Core and WASAPI paths for system and application capture. It adds live gain, metering, synchronization controls, calibration profiles, device discovery, diagnostics, local preferences and a tray. Debug and Release passed with warnings as errors. The Release suite passed 489 automated cases and 11 non-audible device cases. [Phase 05 report](phases/PHASE-05.md)
 
+The desktop now starts routing from the Connect button on an available output. Disconnect removes the route, and disconnecting the last output stops playback. The app restarts the shared session when its output set changes. The follow-up Release regression suite passed 491 automated cases. [Connect and disconnect](phases/PHASE-05.md#connect-and-disconnect)
+
 ## Phase 04 physical baseline
 
 First wired and Bluetooth checks were performed by ear. Acoustic measurements, A/V and Managed Mode checks are pending. [Phase 04 report](phases/PHASE-04.md)

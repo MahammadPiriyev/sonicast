@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using Sonicast.Audio.Windows;
 using Sonicast.Core.Audio;
 using Sonicast.Core.Endpoints;
 using Sonicast.Core.Engine;
+using Sonicast.Core.Rendering;
 using Sonicast.Core.Routing;
 using Sonicast.Core.Synchronization;
 using Sonicast.Desktop.Audio;
@@ -74,7 +76,7 @@ public sealed class DesktopTests : IDisposable
         Assert.Equal(120, output.Delay);
         Assert.Equal(64, output.Volume);
         Assert.True(model.TogglePlaybackCommand.CanExecute(null));
-        Assert.All(model.Devices.Where(row => row != output), row => Assert.False(row.CanSelect));
+        Assert.All(model.Devices.Where(row => row != output), row => Assert.False(row.RouteCommand.CanExecute(row)));
         output.Selected = false;
         Assert.False(model.TogglePlaybackCommand.CanExecute(null));
         Assert.False(model.GetSettings(new WindowPlacement()).Outputs[Available.Id].Selected);
@@ -94,7 +96,6 @@ public sealed class DesktopTests : IDisposable
             await audio.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
             model.Poll();
             Assert.True(model.Running);
-            Assert.False(output.CanSelect);
             Assert.False(model.CanConfigure);
             Assert.Equal(0.2f, Assert.Single(audio.Run!.Gains), 3);
             model.MasterVolume = 50;
@@ -116,6 +117,85 @@ public sealed class DesktopTests : IDisposable
             await model.ShutdownAsync();
         }
     }
+
+    [Fact]
+    public async Task ConnectStartsAndReconfiguresPlaybackAndLastDisconnectStops()
+    {
+        var second = Available with { Id = "fake:1", FriendlyName = "Second output" };
+        var audio = new TestAudio([Available, second]);
+        audio.AllowCleanup.SetResult();
+        using var model = new MainViewModel(audio, new(_directory), new DesktopSettings(), null);
+        await model.RefreshAsync();
+        var firstRow = model.Outputs[0];
+        var secondRow = model.Outputs[1];
+
+        try
+        {
+            await ChangeRouteAsync(model, firstRow);
+            Assert.True(model.Running);
+            Assert.True(firstRow.Connected);
+            Assert.Equal("Disconnect", firstRow.RouteAction);
+            Assert.False(secondRow.Connected);
+
+            await ChangeRouteAsync(model, secondRow);
+            Assert.True(firstRow.Connected);
+            Assert.True(secondRow.Connected);
+            Assert.Equal("2 connected", model.ConnectedSummary);
+
+            await ChangeRouteAsync(model, firstRow);
+            Assert.False(firstRow.Connected);
+            Assert.True(secondRow.Connected);
+
+            await ChangeRouteAsync(model, secondRow);
+            Assert.False(model.Running);
+            Assert.False(secondRow.Connected);
+            Assert.Equal("Connect", secondRow.RouteAction);
+            Assert.False(model.TogglePlaybackCommand.CanExecute(null));
+
+            Assert.Collection(audio.Requests,
+                requested => Assert.Equal([Available.Id], requested),
+                requested => Assert.Equal([Available.Id, second.Id], requested),
+                requested => Assert.Equal([second.Id], requested));
+        }
+        finally
+        {
+            await model.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task FailedNewRouteRestoresPreviouslyPlayingOutputs()
+    {
+        var second = Available with { Id = "fake:1", FriendlyName = "Second output" };
+        var audio = new TestAudio([Available, second], refusedOutput: second.Id);
+        audio.AllowCleanup.SetResult();
+        using var model = new MainViewModel(audio, new(_directory), new DesktopSettings(), null);
+        await model.RefreshAsync();
+        var firstRow = model.Outputs[0];
+        var secondRow = model.Outputs[1];
+
+        try
+        {
+            await ChangeRouteAsync(model, firstRow);
+            await ChangeRouteAsync(model, secondRow);
+            Assert.True(firstRow.Connected);
+            Assert.False(secondRow.Connected);
+            Assert.Contains("Connection failed", secondRow.RouteDetail);
+            Assert.Contains("Previous outputs were restored", model.Error);
+            Assert.False(secondRow.Selected);
+            Assert.Collection(audio.Requests,
+                requested => Assert.Equal([Available.Id], requested),
+                requested => Assert.Equal([Available.Id, second.Id], requested),
+                requested => Assert.Equal([Available.Id], requested));
+        }
+        finally
+        {
+            await model.ShutdownAsync();
+        }
+    }
+
+    private static Task ChangeRouteAsync(MainViewModel model, OutputRow output) =>
+        model.ChangeRouteCommand.ExecuteAsync(output).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
     [Fact]
     public void ApplicationProfilePreservesMeasuredEvidenceAndHonorsExplicitZero()
@@ -142,10 +222,11 @@ public sealed class DesktopTests : IDisposable
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
-    private sealed class TestAudio(IReadOnlyList<EndpointInfo> endpoints) : IDesktopAudio
+    private sealed class TestAudio(IReadOnlyList<EndpointInfo> endpoints, string? refusedOutput = null) : IDesktopAudio
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource AllowCleanup { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public ConcurrentQueue<string[]> Requests { get; } = new();
         public bool CleanedUp { get; private set; }
         public PlaybackRun? Run { get; private set; }
 
@@ -153,9 +234,24 @@ public sealed class DesktopTests : IDisposable
 
         public void Play(PlaybackRequest request, PlaybackRun run)
         {
+            Requests.Enqueue(request.Outputs.Select(output => output.Id).ToArray());
+            if (request.Outputs.Any(output => output.Id == refusedOutput))
+            {
+                throw new InvalidOperationException("Output could not be opened.");
+            }
+
             Run = run;
-            run.Publish(new PlaybackState(new EngineSnapshot { Source = "test", Endpoints = [] }, true));
-            Started.SetResult();
+            run.Publish(new PlaybackState(new EngineSnapshot
+            {
+                Source = "test",
+                Endpoints = request.Outputs.Select(output => new EndpointSnapshot
+                {
+                    EndpointId = output.Id,
+                    DisplayName = output.Id,
+                    State = PipelineState.Running,
+                }).ToArray(),
+            }, true));
+            Started.TrySetResult();
             run.Stop.WaitHandle.WaitOne(TimeSpan.FromSeconds(10));
             AllowCleanup.Task.GetAwaiter().GetResult();
             CleanedUp = true;

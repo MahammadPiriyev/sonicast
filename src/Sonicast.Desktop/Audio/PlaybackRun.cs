@@ -1,4 +1,5 @@
 using Sonicast.Core.Engine;
+using Sonicast.Core.Rendering;
 using Sonicast.Core.Synchronization;
 
 namespace Sonicast.Desktop.Audio;
@@ -23,7 +24,8 @@ internal sealed record PlaybackRequest(
 internal sealed record PlaybackState(EngineSnapshot? Snapshot = null, bool Running = false,
     string? Error = null, string? Notice = null);
 
-internal sealed class PlaybackRun(CancellationToken stop, CancellationToken exit, float[] initialGains)
+internal sealed class PlaybackRun(CancellationToken stop, CancellationToken exit, float[] initialGains,
+    TaskCompletionSource<bool>? startup = null)
 {
     private PlaybackState _state = new();
     private float[] _gains = initialGains;
@@ -34,7 +36,17 @@ internal sealed class PlaybackRun(CancellationToken stop, CancellationToken exit
     public PlaybackState State => Volatile.Read(ref _state);
     public float[] Gains => Volatile.Read(ref _gains);
 
-    public void Publish(PlaybackState state) => Volatile.Write(ref _state, state);
+    public void Publish(PlaybackState state)
+    {
+        Volatile.Write(ref _state, state);
+        if (startup is not null && !startup.Task.IsCompleted && state.Running && state.Snapshot is { } snapshot &&
+            snapshot.Endpoints.Count > 0 &&
+            snapshot.Endpoints.All(endpoint => endpoint.State is not (PipelineState.Created or PipelineState.Ready)) &&
+            snapshot.Endpoints.Any(endpoint => endpoint.State is PipelineState.Running or PipelineState.MutedNative))
+        {
+            startup.TrySetResult(true);
+        }
+    }
 
     public void SetGains(float[] gains) => Volatile.Write(ref _gains, gains);
 
