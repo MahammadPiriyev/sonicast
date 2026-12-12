@@ -265,11 +265,11 @@ dotnet run --project src/Sonicast.Cli -c Release --no-build -- start --source to
 
 Verify low-level tone on both outputs and final diagnostics after shutdown. Then run the three Phase 02B regression commands above for system capture, native-output exclusion and R1 rejection, following their separate default-output prerequisites. Do not use `--allow-native` to bypass the test. Repeat one safe start/stop, stopping early with Ctrl+C, and record any stalls, duplicate playback or cleanup warnings. These are this phase's hardware smoke checks, not an acoustic synchronization test.
 
-The dependency-free [synthetic benchmark harness](../tools/Sonicast.Core.Benchmarks/README.md) can be run separately. It uses no audio devices. On a constrained Linux executor where the MTP named pipe cannot be created, run the built portable xUnit executable directly: `dotnet tests/Sonicast.Core.Tests/bin/Release/net10.0/Sonicast.Core.Tests.dll`.
+The dependency-free [synthetic benchmark harness](../tools/Sonicast.Core.Benchmarks/README.md) can be run separately. It uses no audio devices. On a Linux host where the MTP named pipe cannot be created, run the built portable xUnit executable directly: `dotnet tests/Sonicast.Core.Tests/bin/Release/net10.0/Sonicast.Core.Tests.dll`.
 
 ## Phase 04 hardware validation
 
-**PENDING HUMAN.** Check the exact tested commit. Use two independently enumerated render endpoints, low device levels, and no in-ear devices for an initial tone. Do not change Windows routing, install drivers, or enable microphone capture as part of this procedure. Record only redacted diagnostics.
+**PENDING (manual).** Check the exact tested commit. Use two independently enumerated render endpoints, low device levels, and no in-ear devices for an initial tone. Do not change Windows routing, install drivers, or enable microphone capture as part of this procedure. Record only redacted diagnostics.
 
 ```powershell
 dotnet restore Sonicast.slnx

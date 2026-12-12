@@ -64,6 +64,6 @@ dotnet tests/Sonicast.Core.Tests/bin/Release/net10.0/Sonicast.Core.Tests.dll
 dotnet tests/Sonicast.Audio.Windows.Tests/bin/Release/net10.0-windows/Sonicast.Audio.Windows.Tests.dll -trait- 'Category=Hardware'
 ```
 
-The local implementation (`741328e`), CLI/timing (`f9ade1c`) and benchmark harness (`0c94333`) are on `phase-04-audio-sync`. Direct read of the private GitHub remote was unavailable from this VM; the verified Phase 03 baseline was used. No Phase 04 push, merge, hosted CI run, Windows machine changes or Phase 05 work took place.
+The implementation (`741328e`), CLI/timing (`f9ade1c`) and benchmark harness (`0c94333`) are on the Phase 04 branch, built on the verified Phase 03 baseline. No Phase 04 push, merge, hosted CI run, Windows machine changes or Phase 05 work took place.
 
-Acceptance distinguishes simulated queue/position, real software-device observation, and physical acoustic time. Targets are ≤1 ms software/model error and 5–10 ms acoustic error under valid calibration, not promises. Phase 04 Windows runtime, hosted CI, device support, acoustic offset and a physical 60-minute drift test are **PENDING HUMAN / CI**. See [the test procedure](../TESTING.md#phase-04-hardware-validation).
+Acceptance distinguishes simulated queue/position, real software-device observation, and physical acoustic time. Targets are ≤1 ms software/model error and 5–10 ms acoustic error under valid calibration, not promises. Phase 04 Windows runtime, hosted CI, device support, acoustic offset and a physical 60-minute drift test are **PENDING (manual) / CI**. See [the test procedure](../TESTING.md#phase-04-hardware-validation).

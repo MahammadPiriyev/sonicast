@@ -2,7 +2,7 @@
 
 ## Method
 
-Paired sequential runs on the same Debian 13 x64 cloud workspace, .NET SDK 10.0.405 / runtime 10.0.16, 9 logical CPUs visible, 9.7 GiB RAM. Identical harness source against baseline `eeba78c` and the Phase 03 implementation. Release, `DOTNET_TieredCompilation=0`, 48 kHz stereo, fixed 480-frame blocks. See the [reproduction instructions](../../tools/Sonicast.Core.Benchmarks/README.md). Compute is median of three 8,000-block trials after warmup; paced is one 3 s window per count after 0.5 s startup. This is shared-cloud timing, not a real-time driver benchmark. Mframes/s is aggregate endpoint-frame throughput, not unique input-frame throughput.
+Paired sequential runs on the same Debian 13 x64 Linux host, .NET SDK 10.0.405 / runtime 10.0.16, 9 logical CPUs visible, 9.7 GiB RAM. Identical harness source against baseline `eeba78c` and the Phase 03 implementation. Release, `DOTNET_TieredCompilation=0`, 48 kHz stereo, fixed 480-frame blocks. See the [reproduction instructions](../../tools/Sonicast.Core.Benchmarks/README.md). Compute is median of three 8,000-block trials after warmup; paced is one 3 s window per count after 0.5 s startup. This is shared-cloud timing, not a real-time driver benchmark. Mframes/s is aggregate endpoint-frame throughput, not unique input-frame throughput.
 
 | Synthetic outputs | Compute Mframes/s | Compute p99 µs per batch | Paced process CPU ms | Startup managed B (calling thread) |
 |---:|---:|---:|---:|---:|

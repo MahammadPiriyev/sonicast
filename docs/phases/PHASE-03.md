@@ -2,7 +2,7 @@
 
 ## Goal, baseline and scope
 
-Harden the existing single-capture, bounded broadcast ring and independent render pipelines. Baseline: `eeba78c` (Phase 02B). Its report records 199 portable, 44 deterministic Windows and seven device-dependent WASAPI tests on Windows. The owner confirmed Bluetooth + AUX playback, system capture and duplicate-free mirroring on that baseline. On the cloud baseline, 199 portable tests also ran. This phase leaves Phase 04 synchronization, Managed Mode, hot-plug recovery, Avalonia, Linux/macOS audio backends and drivers out of scope.
+Harden the existing single-capture, bounded broadcast ring and independent render pipelines. Baseline: `eeba78c` (Phase 02B). Its report records 199 portable, 44 deterministic Windows and seven device-dependent WASAPI tests on Windows. The owner confirmed Bluetooth + AUX playback, system capture and duplicate-free mirroring on that baseline. On the Linux verification host, 199 portable tests also ran. This phase leaves Phase 04 synchronization, Managed Mode, hot-plug recovery, Avalonia, Linux/macOS audio backends and drivers out of scope.
 
 ## Engineering audit and review
 
@@ -37,7 +37,7 @@ The ring publishes an exclusive capture frame position plus host Stopwatch ticks
 
 ## Verification and exit gate
 
-Cloud verification: Debian 13 x64, 9 exposed CPU threads, 9.7 GiB RAM, 20 GB volume, .NET SDK 10.0.405 / runtime 10.0.16. Final restore and full solution Debug/Release builds passed with **zero errors and warnings**, including the Windows-targeted projects at compile time only. All **228 portable cases** passed (0 failed/skipped/not run), up from 199 on the baseline. None of the baseline tests were removed or weakened. The 44 deterministic Windows cases and seven device-dependent cases were not rerun.
+Linux verification: Debian 13 x64, 9 exposed CPU threads, 9.7 GiB RAM, 20 GB volume, .NET SDK 10.0.405 / runtime 10.0.16. Final restore and full solution Debug/Release builds passed with **zero errors and warnings**, including the Windows-targeted projects at compile time only. All **228 portable cases** passed (0 failed/skipped/not run), up from 199 on the baseline. None of the baseline tests were removed or weakened. The 44 deterministic Windows cases and seven device-dependent cases were not rerun.
 
 ```bash
 dotnet restore Sonicast.slnx --disable-parallel -m:1
@@ -48,8 +48,8 @@ dotnet tests/Sonicast.Core.Tests/bin/Release/net10.0/Sonicast.Core.Tests.dll
 
 See the [measured benchmark](PHASE-03-BENCHMARKS.md) for all eight counts, short paired comparisons and the 30 s synthetic run. At 64 outputs, the compute median moved from 162.20 to 184.98 million aggregate endpoint frames/s, with zero managed bytes on the measured thread and higher p99 batch time. The paced calling-thread startup allocation fell by 241,568 B; short paced CPU moved in both directions across the matrix. The candidate completed the 30 s synthetic run with no underruns, overruns, drops or faults. These are not hardware measurements.
 
-The local implementation (`d456e49`) and harness (`6d82740`) are on `phase-03-production-core`. GitHub read/write access is not configured in this workspace. The cloud verification and independent re-review found no outstanding Critical or High findings; Phase 03's release gate remains open pending Windows/CI and the maintainer's hardware smoke.
+The implementation (`4ac48e8`) and harness (`8e46bd1`) were merged into `main` at `7b61df8`. The Linux verification and independent re-review found no outstanding Critical or High findings; Phase 03's release gate remains open pending Windows/CI and the maintainer's hardware smoke.
 
 - **PENDING Windows runtime and hosted CI for Phase 03.** The workflow builds/tests Core on Windows, Ubuntu and macOS, and builds the solution plus runs non-hardware Windows backend/CLI tests on Windows. No push, CI trigger or remote merge was made. Existing Phase 02B CI results are not evidence for Phase 03.
-- **PENDING HUMAN.** Run the [Phase 03 Windows smoke tests](../TESTING.md#phase-03-windows-smoke-test), including low-level AirPods + AUX tone, system capture and native-output exclusion. Record regressions, not device IDs. Wider hardware capacity and acoustic synchronization are not claimed.
-- Native calls can hang past the deadline. The engine reports and leaves the live native client alone rather than forcing release and risking a crash. There is no automated proof of indefinite runtime, real device scheduling, Windows default-route transitions or driver behavior in this cloud. Keep the earlier physical checks separate and obtain approval before Phase 04.
+- **PENDING (manual).** Run the [Phase 03 Windows smoke tests](../TESTING.md#phase-03-windows-smoke-test), including low-level AirPods + AUX tone, system capture and native-output exclusion. Record regressions, not device IDs. Wider hardware capacity and acoustic synchronization are not claimed.
+- Native calls can hang past the deadline. The engine reports and leaves the live native client alone rather than forcing release and risking a crash. There is no automated proof of indefinite runtime, real device scheduling, Windows default-route transitions or driver behavior on the Linux verification host. Keep the earlier physical checks separate and obtain approval before Phase 04.
