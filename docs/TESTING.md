@@ -337,6 +337,32 @@ dotnet $cli start --source tone --targets $aux $bt --amplitude 0.03 --duration 6
 ```
 Fine trims (residual after calibration) use `--delay $aux=<ms>` (requires `--sync`). Record the residual measured offset. Target: ≤ 10 ms, ideally ≤ 5 ms; report the real value either way.
 
+### Ear method: beeps and lateralization (manual vs automatic, no phone)
+
+`--beep` plays a 1 kHz, 40 ms beep every second (raised-cosine edges, `--amplitude 0.03`). Two ways to judge the offset by ear:
+- **Side by side:** two outputs near each other. Above about 15–20 ms a beep sounds doubled ("flam"); above 50 ms it is a clear echo.
+- **Lateralization (more precise):** one AirPod in the left ear, one AUX earcup on the right ear. Beeps appear to come from the **earlier** side; when they sound centred, the outputs agree within a few milliseconds.
+
+1. Automatic only (Test B with beeps):
+   ```powershell
+   dotnet $cli start --source tone --beep --targets $aux $bt --amplitude 0.03 --sync --duration 30 --stats 5
+   ```
+   Record which side is earlier and whether the beeps are doubled.
+2. Manual search: delay the earlier (wired) output until the beeps centre. Start with 100, 150, 200 ms, then narrow in 10 ms and 5 ms steps:
+   ```powershell
+   dotnet $cli start --source tone --beep --targets $aux $bt --amplitude 0.03 --sync --duration 20 --delay "$aux=150"
+   ```
+   The centred value `D` is the Bluetooth output latency beyond what Windows reports, by ear.
+3. Store it as an estimated output latency and let automatic alignment apply it (no `--delay`):
+   ```powershell
+   dotnet $cli calibrate set --profile ear --endpoint $bt --output-latency-ms D --output-latency-kind estimated --uncertainty-ms 5
+   dotnet $cli start --source tone --beep --targets $aux $bt --amplitude 0.03 --sync --profile ear --duration 30 --stats 5
+   ```
+   Pass if it sounds as centred as step 2 and stats show `sync-offset` on the wired output close to `D`.
+4. Real application audio: play a song or video; capture with `--source app:<pid>` or (Test M) a muted source endpoint, using the same profile.
+
+The ear method is **Estimated**. Use the phone method above to record a **Measured** value.
+
 ### Test D — automatic compensation with mixed manual/automatic endpoints
 
 Repeat C with a third managed endpoint if available (for example `$spk`, when it is not the captured source) where only one endpoint has a calibration entry. Every endpoint must still receive its own automatic alignment; record the `sync-offset` stage per endpoint.
