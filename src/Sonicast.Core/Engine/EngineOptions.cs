@@ -1,4 +1,5 @@
 using Sonicast.Core.Routing;
+using Sonicast.Core.Synchronization;
 
 namespace Sonicast.Core.Engine;
 
@@ -25,6 +26,9 @@ public sealed record EngineOptions
 
     /// <summary>Opt in to adaptive software timing and nonnegative delay on managed outputs.</summary>
     public bool Synchronize { get; init; }
+
+    /// <summary>Latency/alignment trade-off when <see cref="Synchronize"/> is true.</summary>
+    public SyncMode SyncMode { get; init; } = SyncMode.Synchronized;
 
     /// <summary>Extra delay in milliseconds, keyed by endpoint ID, not a measured acoustic latency.</summary>
     public IReadOnlyDictionary<string, double> EndpointDelayMilliseconds { get; init; } =

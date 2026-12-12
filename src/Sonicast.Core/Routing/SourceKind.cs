@@ -9,4 +9,7 @@ public enum SourceKind
     ProcessLoopback,
     /// <summary>Loopback of one render endpoint, which can never be a target (D-009 fallback, rule R1).</summary>
     EndpointLoopback,
+
+    /// <summary>Process loopback of one application's process tree only (INCLUDE mode).</summary>
+    ApplicationLoopback,
 }

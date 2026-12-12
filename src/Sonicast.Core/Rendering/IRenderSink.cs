@@ -64,4 +64,7 @@ public interface IRenderSink : IDisposable
 
     /// <summary>OS-reported stream latency in milliseconds (Estimated), or null when unavailable.</summary>
     double? StreamLatencyMilliseconds { get; }
+
+    /// <summary>Device period used by the stream in milliseconds (estimate from the OS), or null if unknown.</summary>
+    double? DevicePeriodMilliseconds => null;
 }
