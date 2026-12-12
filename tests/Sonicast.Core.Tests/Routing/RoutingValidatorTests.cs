@@ -184,9 +184,28 @@ public class RoutingValidatorTests
         Assert.All(new[] { missing, inactive, none, blank }, d => Assert.False(d.IsValid));
     }
 
+    [Fact]
+    public void R3_ApplicationLoopback_RejectsNative_WithoutAllowNative()
+    {
+        var d = Validate(SourceKind.ApplicationLoopback, null, ["a", "b"], false, Ep("a", native: true), Ep("b"));
+
+        Assert.False(d.IsValid);
+        Assert.Contains(d.Errors, e => e.StartsWith("R3", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void R3_ApplicationLoopback_AcceptsNativeWithWarning_WhenAllowNative()
+    {
+        var d = Validate(SourceKind.ApplicationLoopback, null, ["a", "b"], true, Ep("a", native: true), Ep("b"));
+
+        Assert.True(d.IsValid);
+        Assert.Contains(d.Warnings, w => w.StartsWith("R3", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(SourceKind.Tone)]
     [InlineData(SourceKind.ProcessLoopback)]
+    [InlineData(SourceKind.ApplicationLoopback)]
     public void SourceEndpoint_ForNonEndpointMode_IsRejected(SourceKind kind)
     {
         var d = Validate(kind, "a", ["a"], true, Ep("a"));
@@ -210,6 +229,9 @@ public class RoutingValidatorTests
     [InlineData(SourceKind.ProcessLoopback, false, "t", null, false)]
     [InlineData(SourceKind.ProcessLoopback, true, "t", "t", false)]
     [InlineData(SourceKind.ProcessLoopback, true, "t", "other", false)]
+    [InlineData(SourceKind.ApplicationLoopback, false, "t", "t", true)]
+    [InlineData(SourceKind.ApplicationLoopback, false, "t", "other", false)]
+    [InlineData(SourceKind.ApplicationLoopback, true, "t", "t", false)]
     public void MustMuteAfterDefaultChange_TruthTable(SourceKind kind, bool allowNative, string target, string? newDefault, bool expected) =>
         Assert.Equal(expected, RoutingValidator.MustMuteAfterDefaultChange(kind, target, newDefault, allowNative));
 }

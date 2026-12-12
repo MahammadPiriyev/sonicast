@@ -29,6 +29,16 @@ public sealed class WindowsAudioBackend
     /// <summary>Creates an unopened renderer for one endpoint.</summary>
     public IRenderSink CreateRenderSink(EndpointInfo endpoint) => new WasapiRenderSink(endpoint.Id, endpoint.FriendlyName);
 
+    /// <summary>Creates an unopened renderer that opts in to the low-latency shared-mode path with silent fallback.</summary>
+    public WasapiRenderSink CreateRenderSink(EndpointInfo endpoint, bool lowLatency) =>
+        new(endpoint.Id, endpoint.FriendlyName, lowLatency);
+
+    /// <summary>Reads shared-mode engine periods and compares buffer paths without starting a stream.</summary>
+    public EnginePeriodProbeResult ProbeEnginePeriods(string endpointId) => EnginePeriodProbe.Probe(endpointId);
+
+    /// <summary>Creates an unopened application-loopback source for one process tree.</summary>
+    public ApplicationLoopbackSource CreateApplicationLoopback(uint processId) => new(processId);
+
     /// <summary>Creates an unopened endpoint loopback source.</summary>
     public IAudioSource CreateEndpointLoopback(EndpointInfo endpoint) => new EndpointLoopbackSource(endpoint.Id, endpoint.FriendlyName);
 

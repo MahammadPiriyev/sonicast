@@ -47,6 +47,22 @@ public sealed class RenderSinkHardwareTests
         Assert.Equal(sink.BufferFrames - frames, sink.GetWritableFrames());
     }
 
+    /// <summary>Initialize only (never started): the opt-in path either activates or falls back with a reason.</summary>
+    [Fact]
+    public void LowLatency_initialize_either_activates_or_falls_back_with_reason()
+    {
+        var endpoint = HardwareSupport.RequireDefaultEndpoint();
+        using var sink = new WasapiRenderSink(endpoint.Id, "default", lowLatency: true);
+        sink.Initialize(endpoint.MixFormat!.Value.SampleRate);
+
+        Assert.True(sink.BufferFrames > 0);
+        Assert.True(sink.LowLatencyActive || sink.LowLatencyFallbackReason is not null);
+        Assert.NotNull(sink.DevicePeriodMilliseconds);
+        Assert.Equal(sink.BufferFrames, sink.GetWritableFrames() + sink.GetPaddingFrames());
+        TestContext.Current.SendDiagnosticMessage(
+            $"lowLatency active={sink.LowLatencyActive} periodMs={sink.DevicePeriodMilliseconds:F2} buffer={sink.BufferFrames} fallback={sink.LowLatencyFallbackReason}");
+    }
+
     [Fact]
     public void Dispose_after_failed_initialize_does_not_throw()
     {

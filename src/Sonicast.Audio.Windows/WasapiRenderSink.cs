@@ -40,11 +40,34 @@ public sealed class WasapiRenderSink : IRenderSink
 
     /// <summary>Creates an uninitialised sink for the exact endpoint ID.</summary>
     public WasapiRenderSink(string endpointId, string displayName)
+        : this(endpointId, displayName, lowLatency: false)
+    {
+    }
+
+    /// <summary>
+    /// Creates an uninitialised sink. With <paramref name="lowLatency"/> the sink first tries IAudioClient3
+    /// InitializeSharedAudioStream at this endpoint's smallest supported engine period and silently falls back to the
+    /// regular path on any failure (see <see cref="LowLatencyFallbackReason"/>).
+    /// </summary>
+    public WasapiRenderSink(string endpointId, string displayName, bool lowLatency)
     {
         ArgumentException.ThrowIfNullOrEmpty(endpointId);
         EndpointId = endpointId;
         DisplayName = displayName ?? string.Empty;
+        LowLatencyRequested = lowLatency;
     }
+
+    /// <summary>Whether the low-latency path was requested for this sink.</summary>
+    public bool LowLatencyRequested { get; }
+
+    /// <summary>True when the stream was initialised with IAudioClient3 at a reduced engine period.</summary>
+    public bool LowLatencyActive { get; private set; }
+
+    /// <summary>Why a requested low-latency path was not used (no device identifiers), or null.</summary>
+    public string? LowLatencyFallbackReason { get; private set; }
+
+    /// <inheritdoc />
+    public double? DevicePeriodMilliseconds { get; private set; }
 
     /// <inheritdoc />
     public string EndpointId { get; }
@@ -88,17 +111,33 @@ public sealed class WasapiRenderSink : IRenderSink
                 }
 
                 _client = _device.CreateAudioClient();
-                var mix = WasapiFormats.ToAudioFormat(_client.MixFormat);
+                var mixWave = _client.MixFormat;
+                var mix = WasapiFormats.ToAudioFormat(mixWave);
                 var wave = WasapiFormats.CreateFloat32(sampleRate, mix.Channels, mix.ChannelMask);
                 var mask = ((WaveFormatExtensible)wave).ChannelMask;
 
-                _client.Initialize(
-                    AudioClientShareMode.Shared,
-                    AudioClientStreamFlags.AutoConvertPcm | AudioClientStreamFlags.SrcDefaultQuality | AudioClientStreamFlags.EventCallback,
-                    RequestedBufferHns,
-                    0,
-                    wave,
-                    Guid.Empty);
+                var lowLatencyDone = false;
+                if (LowLatencyRequested)
+                {
+                    lowLatencyDone = TryInitializeLowLatency(mixWave, mix, sampleRate);
+                    if (!lowLatencyDone)
+                    {
+                        // A failed initialise invalidates the client: use a fresh one for the regular path.
+                        SafeDispose(_client);
+                        _client = _device.CreateAudioClient();
+                    }
+                }
+
+                if (!lowLatencyDone)
+                {
+                    _client.Initialize(
+                        AudioClientShareMode.Shared,
+                        AudioClientStreamFlags.AutoConvertPcm | AudioClientStreamFlags.SrcDefaultQuality | AudioClientStreamFlags.EventCallback,
+                        RequestedBufferHns,
+                        0,
+                        wave,
+                        Guid.Empty);
+                }
 
                 _event = new EventWaitHandle(false, EventResetMode.AutoReset);
                 _client.SetEventHandle(_event.SafeWaitHandle.DangerousGetHandle());
@@ -107,6 +146,7 @@ public sealed class WasapiRenderSink : IRenderSink
                 _sampleRate = sampleRate;
                 _blockAlign = wave.BlockAlign;
                 BufferFrames = _client.BufferSize;
+                DevicePeriodMilliseconds ??= TryReadRegularPeriod(_client);
                 Format = AudioFormat.Float32(sampleRate, mix.Channels) with { ChannelMask = mask };
                 StreamLatencyMilliseconds = ReadLatency(_client);
                 _render = _client.AudioRenderClient;
@@ -263,6 +303,62 @@ public sealed class WasapiRenderSink : IRenderSink
             _disposed = true;
             Stop();
             ReleaseAll();
+        }
+    }
+
+    /// <summary>
+    /// IAudioClient3 shared streams accept only the engine mix format and EVENTCALLBACK (no conversion), so the path is
+    /// eligible only when the requested float32 format equals the mix format. Returns false (client invalid) on any
+    /// failure; nothing is thrown to the caller.
+    /// </summary>
+    private bool TryInitializeLowLatency(WaveFormat mixWave, AudioFormat mix, int sampleRate)
+    {
+        var client = _client!;
+        if (!client.SupportsAudioClient3)
+        {
+            LowLatencyFallbackReason = "IAudioClient3 is not available";
+            return false;
+        }
+
+        if (!mix.IsFloat32 || mix.SampleRate != sampleRate)
+        {
+            LowLatencyFallbackReason = "the engine mix format is not float32 at the capture sample rate";
+            return false;
+        }
+
+        try
+        {
+            var periods = client.GetSharedModeEnginePeriod(mixWave);
+            if (EnginePeriodProbe.ChooseLowLatencyPeriod(
+                    periods.FundamentalPeriodInFrames, periods.MinPeriodInFrames, periods.MaxPeriodInFrames, sampleRate) is not { } period)
+            {
+                LowLatencyFallbackReason = "no legal engine period at or above the safety floor";
+                return false;
+            }
+
+            // The period applies to the whole endpoint while this stream is open; a refusal (for example because the
+            // periodicity is locked by another client) is an expected fallback, not a fault.
+            client.InitializeSharedAudioStream(AudioClientStreamFlags.EventCallback, period, mixWave, Guid.Empty);
+            LowLatencyActive = true;
+            DevicePeriodMilliseconds = EnginePeriodProbe.FramesToMilliseconds(period, sampleRate);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LowLatencyFallbackReason = $"{ex.GetType().Name} 0x{ex.HResult:X8}";
+            return false;
+        }
+    }
+
+    private static double? TryReadRegularPeriod(AudioClient client)
+    {
+        try
+        {
+            return WasapiFormats.HnsToMilliseconds(client.DefaultDevicePeriod);
+        }
+        catch (Exception)
+        {
+            return null;
         }
     }
 

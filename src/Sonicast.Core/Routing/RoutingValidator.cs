@@ -77,7 +77,7 @@ public static class RoutingValidator
             }
 
             // R3 / D-010: native endpoint under process loopback.
-            if (request.Source == SourceKind.ProcessLoopback && target.IsNative)
+            if (UsesNativeProtection(request.Source) && target.IsNative)
             {
                 if (request.AllowNative)
                 {
@@ -116,9 +116,16 @@ public static class RoutingValidator
     /// </summary>
     public static bool MustMuteAfterDefaultChange(SourceKind source, string targetId, string? newDefaultId, bool allowNative)
     {
-        return source == SourceKind.ProcessLoopback && !allowNative && newDefaultId is not null &&
+        return UsesNativeProtection(source) && !allowNative && newDefaultId is not null &&
                string.Equals(targetId, newDefaultId, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// Process-based capture (all other processes, or one application's tree) leaves the original playback on the
+    /// native endpoint, so R3/R5 apply to both.
+    /// </summary>
+    private static bool UsesNativeProtection(SourceKind source) =>
+        source is SourceKind.ProcessLoopback or SourceKind.ApplicationLoopback;
 
     private static string Describe(string id, Dictionary<string, EndpointInfo> byId) =>
         byId.TryGetValue(id, out var e) ? e.FriendlyName : id;

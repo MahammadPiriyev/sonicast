@@ -154,7 +154,7 @@ public sealed class ProcessLoopbackSource : IAudioSource
 
     // NAudio annotates this API as windows10.0.19041; the caller has already enforced the stricter 20348 guard.
     [SupportedOSPlatform("windows10.0.19041.0")]
-    private static AudioClient ActivateBlocking(uint pid, ProcessLoopbackMode mode)
+    internal static AudioClient ActivateBlocking(uint pid, ProcessLoopbackMode mode)
     {
         var task = Task.Run(() => AudioClient.ActivateProcessLoopbackAsync(pid, mode));
         bool completed;
@@ -193,13 +193,13 @@ public sealed class ProcessLoopbackSource : IAudioSource
         return task.Result;
     }
 
-    private static IEnumerable<WaveFormat> Candidates()
+    internal static IEnumerable<WaveFormat> Candidates()
     {
         yield return WasapiFormats.CreateFloat32(TargetSampleRate, TargetChannels, StereoMask);
         yield return new WaveFormatExtensible(48000, 16, 2, false, 16, StereoMask);
         yield return new WaveFormatExtensible(44100, 16, 2, false, 16, StereoMask);
     }
 
-    private static string DescribeFailure(Exception ex, WaveFormat format) =>
+    internal static string DescribeFailure(Exception ex, WaveFormat format) =>
         $"{format.SampleRate} Hz/{format.BitsPerSample}-bit: {ex.GetType().Name} 0x{ex.HResult:X8}";
 }
