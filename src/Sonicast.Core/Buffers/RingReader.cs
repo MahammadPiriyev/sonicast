@@ -23,7 +23,7 @@ namespace Sonicast.Core.Buffers;
 /// <para><b>Real-time safety.</b> <see cref="Read"/> performs no allocations, takes no locks and never waits.
 /// It throws only for a misaligned destination (a programming error).</para>
 /// </remarks>
-public sealed class RingReader
+public sealed partial class RingReader
 {
     private readonly BroadcastRing _ring;
     private readonly float[] _samples;
@@ -51,6 +51,8 @@ public sealed class RingReader
         Channels = ring.Channels;
         TargetLatencyFrames = targetLatencyFrames;
         _position = ring.FramesWritten;
+        _adaptiveNext = _position;
+        _adaptiveTargetLatency = targetLatencyFrames;
     }
 
     /// <summary>Interleaved channel count (same as the ring).</summary>
@@ -165,9 +167,11 @@ public sealed class RingReader
         return frames;
     }
 
-    private long Resynchronise(long position, long written)
+    private long Resynchronise(long position, long written) => Resynchronise(position, written, TargetLatencyFrames);
+
+    private long Resynchronise(long position, long written, int latencyFrames)
     {
-        long target = written - TargetLatencyFrames;
+        long target = written - latencyFrames;
         if (target > position)
         {
             Volatile.Write(ref _droppedFrames, _droppedFrames + (target - position));

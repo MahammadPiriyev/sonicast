@@ -23,6 +23,13 @@ public sealed record EngineOptions
     /// <summary>Per-reader buffered latency target in milliseconds (jitter margin, not synchronization).</summary>
     public double TargetLatencyMilliseconds { get; init; } = 60;
 
+    /// <summary>Opt in to adaptive software timing and nonnegative delay on managed outputs.</summary>
+    public bool Synchronize { get; init; }
+
+    /// <summary>Extra delay in milliseconds, keyed by endpoint ID, not a measured acoustic latency.</summary>
+    public IReadOnlyDictionary<string, double> EndpointDelayMilliseconds { get; init; } =
+        new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Optional per-endpoint gain in [0, 1], keyed by exact endpoint ID; default 1.</summary>
     public IReadOnlyDictionary<string, float> Gains { get; init; } = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
 

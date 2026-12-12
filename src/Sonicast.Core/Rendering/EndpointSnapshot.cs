@@ -1,4 +1,5 @@
 using Sonicast.Core.Audio;
+using Sonicast.Core.Synchronization;
 
 namespace Sonicast.Core.Rendering;
 
@@ -23,6 +24,16 @@ public sealed record EndpointSnapshot
     public RenderTiming? LastRenderTiming { get; init; }
     /// <summary>Sampled software time in the read, map and write path, excluding device wait.</summary>
     public TimeSpan? LastProcessingDuration { get; init; }
+    /// <summary>Adaptive timing state when enabled. Not a statement of acoustic alignment.</summary>
+    public EndpointSyncSnapshot? Synchronization { get; init; }
+    /// <summary>Requested extra software buffer delay, not a physical measurement.</summary>
+    public double SyncAddedDelayMilliseconds { get; init; }
+    /// <summary>Software-estimated render queue from device padding when available, excluding transport.</summary>
+    public double? EstimatedQueueMilliseconds { get; init; }
+    /// <summary>Software ring occupancy converted to time, not capture/transport latency.</summary>
+    public double? EstimatedRingMilliseconds { get; init; }
+    /// <summary>Next position on this reader's captured frame timeline, not an acoustic presentation position.</summary>
+    public double? NextCaptureFrame { get; init; }
     /// <summary>Frames written to the device (real audio and silence).</summary>
     public long FramesDelivered { get; init; }
     /// <summary>Real-audio frames read from the broadcast ring.</summary>

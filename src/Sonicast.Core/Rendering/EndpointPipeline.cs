@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Sonicast.Core.Audio;
 using Sonicast.Core.Buffers;
 using Sonicast.Core.Diagnostics;
+using Sonicast.Core.Synchronization;
 
 namespace Sonicast.Core.Rendering;
 
@@ -42,6 +43,10 @@ public sealed class EndpointPipeline : IDisposable
     private long _timingTimestamp;
     private long _lastTimingSeqConsumed = -1;
     private int _targetLatencyFrames;
+    private int _syncBaseTarget;
+    private int _requestedTarget;
+    private EndpointSynchronizer? _synchronizer; // only touched by the render thread after Start
+    internal int DeviceBufferFrames => _bufferFrames;
     private bool _disposed;
 
     /// <summary>Creates a pipeline that takes ownership of <paramref name="sink"/>.</summary>
@@ -119,6 +124,40 @@ public sealed class EndpointPipeline : IDisposable
         }
     }
 
+    internal bool ConfigureSynchronization(int commonTargetFrames, int extraFrames)
+    {
+        var target = (long)commonTargetFrames + extraFrames;
+        if (target + 2 > _ring.MaxTargetLatencyFrames)
+        {
+            Reject("Synchronization delay exceeds the ring capacity. Reduce the delay or increase RingSeconds.");
+            return false;
+        }
+
+        _syncBaseTarget = commonTargetFrames;
+        _targetLatencyFrames = (int)target;
+        _requestedTarget = _targetLatencyFrames;
+        _synchronizer = new EndpointSynchronizer(_renderFormat!.Value.SampleRate, _targetLatencyFrames);
+        return true;
+    }
+
+    internal bool TryRequestDelay(int extraFrames)
+    {
+        if (_synchronizer is null || State is PipelineState.Created or PipelineState.Stopped or
+            PipelineState.Failed or PipelineState.Faulted)
+        {
+            return false;
+        }
+
+        var target = (long)_syncBaseTarget + extraFrames;
+        if (target + 2 > _ring.MaxTargetLatencyFrames)
+        {
+            return false;
+        }
+
+        Volatile.Write(ref _requestedTarget, (int)target);
+        return true;
+    }
+
     /// <summary>Starts the render thread. Only valid in <see cref="PipelineState.Ready"/>.</summary>
     public void Start() => TryStart();
 
@@ -159,7 +198,7 @@ public sealed class EndpointPipeline : IDisposable
     public bool IsMutedNative => _muted;
 
     /// <summary>Frames this reader keeps buffered (configured target raised to fit the device buffer).</summary>
-    public int TargetLatencyFrames => _targetLatencyFrames;
+    public int TargetLatencyFrames => Volatile.Read(ref _targetLatencyFrames);
 
     /// <summary>
     /// Mutes or unmutes rendering (silence is written; the reader keeps advancing). The flag applies in any state,
@@ -191,7 +230,7 @@ public sealed class EndpointPipeline : IDisposable
     public EndpointSnapshot GetSnapshot()
     {
         var reader = _reader;
-        if (_drift is null && State is PipelineState.Running or PipelineState.MutedNative)
+        if (_synchronizer is null && _drift is null && State is (PipelineState.Running or PipelineState.MutedNative))
         {
             _drift = new DriftEstimator(_renderFormat!.Value.SampleRate);
         }
@@ -203,7 +242,16 @@ public sealed class EndpointPipeline : IDisposable
             _drift?.AddSample(frames, timestamp);
         }
 
-        var drift = _drift?.DriftPpm;
+        var sync = _synchronizer?.GetSnapshot(Stopwatch.GetTimestamp());
+        if (sync is { } metrics && State is (PipelineState.Stopped or PipelineState.MutedNative or
+            PipelineState.Failed or PipelineState.Faulted))
+        {
+            sync = metrics with { State = EndpointSyncState.Degraded };
+        }
+        var drift = sync is { } synchronization ? synchronization.EstimatedDriftPpm : _drift?.DriftPpm;
+        var sampleRate = _renderFormat?.SampleRate;
+        var pad = Volatile.Read(ref _lastPadding);
+        var ringFrames = reader?.AvailableFrames ?? 0;
         var processingTicks = Volatile.Read(ref _lastProcessingTicks);
         return new EndpointSnapshot
         {
@@ -216,15 +264,23 @@ public sealed class EndpointPipeline : IDisposable
             EstimatedStreamLatencyMs = _estimatedStreamLatencyMs,
             LastRenderTiming = _lastRenderTiming,
             LastProcessingDuration = processingTicks >= 0 ? Stopwatch.GetElapsedTime(0, processingTicks) : null,
+            Synchronization = sync,
+            SyncAddedDelayMilliseconds = _synchronizer is not null && sampleRate is { } rate
+                ? (Volatile.Read(ref _requestedTarget) - _syncBaseTarget) * 1000d / rate : 0,
+            EstimatedQueueMilliseconds = sampleRate is { } queueRate && Interlocked.Read(ref _framesDelivered) > 0
+                ? pad * 1000d / queueRate : null,
+            EstimatedRingMilliseconds = sampleRate is { } ringRate && reader is not null
+                ? ringFrames * 1000d / ringRate : null,
+            NextCaptureFrame = _synchronizer is not null ? reader?.NextReadPositionFrames : null,
             FramesDelivered = Interlocked.Read(ref _framesDelivered),
             FramesRead = reader?.FramesRead ?? 0,
             SilenceFrames = reader?.SilenceFrames ?? 0,
             Underruns = reader?.UnderrunCount ?? 0,
             Overruns = reader?.OverrunCount ?? 0,
             DroppedFrames = reader?.DroppedFrames ?? 0,
-            RingBufferedFrames = reader?.AvailableFrames ?? 0,
-            DevicePaddingFrames = Volatile.Read(ref _lastPadding),
-            TargetLatencyFrames = _targetLatencyFrames,
+            RingBufferedFrames = ringFrames,
+            DevicePaddingFrames = pad,
+            TargetLatencyFrames = TargetLatencyFrames,
             WaitTimeouts = Interlocked.Read(ref _waitTimeouts),
             RealtimeSchedulingEnabled = _realtimeSchedulingEnabled,
             EstimatedDriftPpm = drift,
@@ -315,6 +371,13 @@ public sealed class EndpointPipeline : IDisposable
         var lastProgress = Stopwatch.GetTimestamp();
         var waitMilliseconds = Math.Min(_options.WaitTimeoutMilliseconds, _options.StallFaultMilliseconds);
         var nextTiming = lastProgress;
+        var sync = _synchronizer;
+        var nextControl = lastProgress;
+        var controlInterval = Math.Max(1L, Stopwatch.Frequency / 10);
+        var ratio = 1d;
+        var processedSinceControl = 0L;
+        var lastUnderrun = 0L;
+        var lastOverrun = 0L;
 
         while (!_stopRequested)
         {
@@ -354,7 +417,43 @@ public sealed class EndpointPipeline : IDisposable
             var processingStart = sampleTiming ? Stopwatch.GetTimestamp() : 0;
 
             // Always read, even when muted, so the cursor stays current and the ring never laps this reader.
-            reader.Read(src);
+            if (sync is null)
+            {
+                reader.Read(src);
+            }
+            else
+            {
+                if (now >= nextControl)
+                {
+                    var requestedTarget = Volatile.Read(ref _requestedTarget);
+                    if (requestedTarget != _targetLatencyFrames)
+                    {
+                        reader.SetAdaptiveTargetLatencyFrames(requestedTarget);
+                        sync.SetTargetFrames(requestedTarget);
+                        Volatile.Write(ref _targetLatencyFrames, requestedTarget);
+                    }
+
+                    var rate = _renderFormat.Value.SampleRate;
+                    var measuredFill = CaptureTimeline.EstimateBufferedFrames(_ring, reader, rate, now);
+                    ratio = sync.Update(measuredFill, processedSinceControl / (double)rate,
+                        reader.IsPlaying, now);
+                    processedSinceControl = 0;
+                    nextControl = now + controlInterval;
+                }
+
+                reader.ReadAdaptive(src, ratio);
+                var underruns = reader.UnderrunCount;
+                var overruns = reader.OverrunCount;
+                if (underruns != lastUnderrun || overruns != lastOverrun)
+                {
+                    // A short reprime or overrun jump can occur between controller samples.
+                    sync.Reset();
+                    nextControl = now;
+                    ratio = 1;
+                    lastUnderrun = underruns;
+                    lastOverrun = overruns;
+                }
+            }
             if (_muted)
             {
                 dst.Clear();
@@ -370,6 +469,11 @@ public sealed class EndpointPipeline : IDisposable
             }
 
             _sink.Write(dst);
+            if (sync is not null)
+            {
+                processedSinceControl += frames;
+            }
+
             lastProgress = now;
             if (sampleTiming)
             {
@@ -386,6 +490,7 @@ public sealed class EndpointPipeline : IDisposable
                 if (_sink.TryGetTiming(out var timing) && timing.DevicePositionFrames >= 0)
                 {
                     PublishTiming(timing.DevicePositionFrames, timing.HostTimestamp);
+                    sync?.Observe(timing, Stopwatch.GetTimestamp());
                 }
             }
         }
