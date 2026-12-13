@@ -2,6 +2,11 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
+    <AssemblyName>Sonicast</AssemblyName>
+    <RootNamespace>Sonicast.Desktop</RootNamespace>
+    <!-- Shown by Task Manager and the Windows volume mixer. -->
+    <AssemblyTitle>Sonicast</AssemblyTitle>
+    <Description>Play one audio stream on multiple devices.</Description>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationIcon>Assets\sonicast.ico</ApplicationIcon>
     <!-- Precompiled code roughly halves time to first window in measured runs; applies only to RID-specific publish. -->

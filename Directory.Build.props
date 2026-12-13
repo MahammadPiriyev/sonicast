@@ -9,4 +9,12 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
+  <!-- Product identity stamped into every assembly and read by the packaging scripts. -->
+  <PropertyGroup>
+    <Version>0.1.0-beta.1</Version>
+    <Product>Sonicast</Product>
+    <Company>MahammadPiriyev</Company>
+    <Copyright>Copyright (c) 2026 MahammadPiriyev</Copyright>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
 </Project>

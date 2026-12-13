@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Sonicast.Audio.Windows;
@@ -95,7 +96,8 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
         new(SyncMode.VideoSync, "Video", "Align managed outputs and report an offset for your media player."),
     ];
     public Appearance[] Appearances { get; } = Enum.GetValues<Appearance>();
-    public string Version => $"Version {typeof(MainViewModel).Assembly.GetName().Version?.ToString(3)}";
+    public string Version { get; } =
+        $"Version {typeof(MainViewModel).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion}";
     public bool CanConfigure => !Loading && !Starting && !Running && !Stopping && !ProfileBusy && !Closing;
     public bool CanRefresh => !Loading && !Starting && !Stopping && !Closing;
     public bool CanCalibrate => CanConfigure && Synchronize;

@@ -51,6 +51,13 @@ public sealed class DesktopTests : IDisposable
     }
 
     [Fact]
+    public void AboutShowsTheFullProductVersionWithoutABuildHash()
+    {
+        using var model = new MainViewModel(new TestAudio([]), new(_directory), new DesktopSettings(), null);
+        Assert.Matches(@"^Version \d+\.\d+\.\d+(-[a-z]+\.\d+)?$", model.Version);
+    }
+
+    [Fact]
     public void CorruptOrUnsupportedSettingsLoadDefaults()
     {
         var path = Path.Combine(_directory, "desktop.json");
