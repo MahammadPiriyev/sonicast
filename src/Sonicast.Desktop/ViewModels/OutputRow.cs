@@ -16,6 +16,8 @@ internal sealed partial class OutputRow : ObservableObject, IDisposable
 {
     // Owned: released when the endpoint leaves the active state, the row is dropped, or the model is disposed.
     private IEndpointVolume? _endpointVolume;
+    // Subscribed to _endpointVolume and bound to it, so a late callback from a replaced control is recognised.
+    private Action<float, bool>? _deviceHandler;
     private SynchronizationContext? _context;
     private bool _applyingDeviceState;
 
@@ -151,18 +153,27 @@ internal sealed partial class OutputRow : ObservableObject, IDisposable
     /// <summary>Takes ownership of the endpoint's Windows volume control, replacing any previous one.</summary>
     public void AttachVolume(IEndpointVolume? volume)
     {
-        ReleaseVolume();
         if (volume is null)
         {
+            ReleaseVolume();
             return;
         }
 
+        // Swap in place so the slider does not disappear and reappear while a control is renewed.
+        if (_endpointVolume is { } previous)
+        {
+            _endpointVolume = null;
+            previous.Changed -= _deviceHandler;
+            previous.Dispose();
+        }
+
         _endpointVolume = volume;
+        _deviceHandler = (level, muted) => OnDeviceChanged(volume, level, muted);
         _context = SynchronizationContext.Current;
         try
         {
             ApplyDeviceState(volume.Volume, volume.Muted);
-            volume.Changed += OnDeviceChanged;
+            volume.Changed += _deviceHandler;
             HasDeviceVolume = true;
         }
         catch (System.Runtime.InteropServices.COMException)
@@ -171,14 +182,13 @@ internal sealed partial class OutputRow : ObservableObject, IDisposable
         }
     }
 
-    public bool HasVolumeControl => _endpointVolume is not null;
-
     public void ReleaseVolume()
     {
         if (_endpointVolume is { } volume)
         {
             _endpointVolume = null;
-            volume.Changed -= OnDeviceChanged;
+            volume.Changed -= _deviceHandler;
+            _deviceHandler = null;
             volume.Dispose();
         }
 
@@ -207,22 +217,21 @@ internal sealed partial class OutputRow : ObservableObject, IDisposable
 
     public string MuteActionName => DeviceMuted ? $"Unmute {Name}" : $"Mute {Name}";
 
-    private void OnDeviceChanged(float volume, bool muted)
+    private void OnDeviceChanged(IEndpointVolume source, float volume, bool muted)
     {
         // Raised on a Core Audio thread. Apply on the thread that owns the row.
         if (_context is { } context)
         {
-            // Ignore a notification from a control that was replaced before this post ran.
-            var source = _endpointVolume;
+            // Ignore a late notification from a control that was replaced before this post ran.
             context.Post(_ =>
             {
-                if (source is not null && ReferenceEquals(_endpointVolume, source))
+                if (ReferenceEquals(_endpointVolume, source))
                 {
                     ApplyDeviceState(volume, muted);
                 }
             }, null);
         }
-        else
+        else if (ReferenceEquals(_endpointVolume, source))
         {
             ApplyDeviceState(volume, muted);
         }

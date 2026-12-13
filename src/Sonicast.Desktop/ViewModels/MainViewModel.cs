@@ -464,8 +464,10 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 row.ReleaseVolume();
             }
-            else if (!row.HasVolumeControl)
+            else
             {
+                // Inventories follow device notifications. A device that was removed and returned between two
+                // snapshots looks unchanged here, but its old volume interface no longer reports changes, so renew it.
                 row.AttachVolume(TryOpenVolume(row.Endpoint.Id));
             }
         }

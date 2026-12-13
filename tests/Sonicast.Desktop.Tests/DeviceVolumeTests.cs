@@ -84,6 +84,51 @@ public sealed class DeviceVolumeTests : IDisposable
     }
 
     [Fact]
+    public async Task ADeviceThatReturnsBetweenSnapshotsKeepsFollowingWindows()
+    {
+        var audio = new VolumeAudio([Output]);
+        using var model = new MainViewModel(audio, new(_directory), new DesktopSettings(), null);
+        await model.RefreshAsync();
+        var row = Assert.Single(model.Devices);
+        var stale = audio.Opened[Output.Id].Single();
+
+        // The device was removed and returned before the next inventory, so both snapshots show it active.
+        await model.RefreshAsync();
+        var renewed = audio.Opened[Output.Id][^1];
+
+        Assert.NotSame(stale, renewed);
+        Assert.True(stale.Disposed);
+        Assert.True(row.HasDeviceVolume);
+        renewed.RaiseExternal(0.2f, muted: false);
+        Assert.Equal(20, row.DeviceVolume);
+        row.DeviceVolume = 35;
+        Assert.Equal(["volume:0.35"], renewed.Writes);
+        Assert.Empty(stale.Writes);
+    }
+
+    [Fact]
+    public async Task RenewingAVolumeControlDoesNotHideTheSlider()
+    {
+        var audio = new VolumeAudio([Output]);
+        using var model = new MainViewModel(audio, new(_directory), new DesktopSettings(), null);
+        await model.RefreshAsync();
+        var row = Assert.Single(model.Devices);
+        var changes = new List<bool>();
+        row.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(OutputRow.HasDeviceVolume))
+            {
+                changes.Add(row.HasDeviceVolume);
+            }
+        };
+
+        await model.RefreshAsync();
+
+        Assert.DoesNotContain(false, changes);
+        Assert.True(row.HasDeviceVolume);
+    }
+
+    [Fact]
     public async Task DevicesWithoutAWindowsVolumeFallBackToTheSonicastLevel()
     {
         var audio = new VolumeAudio([Output]) { Supported = false };
