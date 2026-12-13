@@ -1,0 +1,90 @@
+name: Release
+
+# release/** branches rehearse the whole pipeline without publishing anything.
+# A version tag additionally creates a draft pre-release that a maintainer publishes by hand.
+on:
+  push:
+    branches: ['release/**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build, test and package
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Read the version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Select-Xml -Path Directory.Build.props -XPath '//Version').Node.InnerText.Trim()
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+              throw "Tag $env:GITHUB_REF_NAME does not match version $version."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - run: dotnet restore Sonicast.slnx
+      - run: dotnet build Sonicast.slnx -c Release --no-restore -warnaserror
+      - run: dotnet test --project tests/Sonicast.Core.Tests/Sonicast.Core.Tests.csproj -c Release --no-build --no-restore
+      - run: dotnet test --project tests/Sonicast.Audio.Windows.Tests/Sonicast.Audio.Windows.Tests.csproj -c Release --no-build --no-restore --filter-not-trait "Category=Hardware"
+      - run: dotnet test --project tests/Sonicast.Desktop.Tests/Sonicast.Desktop.Tests.csproj -c Release --no-build --no-restore
+
+      - name: Build installer, portable ZIP and checksums
+        shell: pwsh
+        run: |
+          $compiler = ./packaging/windows/Get-InnoSetup.ps1 -Destination "$env:RUNNER_TEMP/innosetup"
+          ./packaging/windows/Build-Release.ps1 -InnoCompiler $compiler -UpgradeBaseline
+
+      - name: Test install, upgrade and uninstall
+        shell: pwsh
+        run: ./packaging/windows/Test-Installer.ps1
+
+      - name: Upload release files
+        uses: actions/upload-artifact@v7
+        with:
+          name: sonicast-${{ steps.version.outputs.version }}-win-x64
+          path: artifacts/dist/
+          if-no-files-found: error
+
+      - name: Upload installer logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-logs
+          path: artifacts/test/logs/
+          if-no-files-found: ignore
+
+  draft-release:
+    name: Draft pre-release
+    needs: package
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: sonicast-${{ needs.package.outputs.version }}-win-x64
+          path: dist
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --prerelease --verify-tag \
+            --title "Sonicast $VERSION" --notes-file "docs/releases/$VERSION.md"
