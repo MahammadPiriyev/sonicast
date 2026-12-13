@@ -535,8 +535,18 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
     private void RefreshOutputLists()
     {
         var calibrationId = CalibrationOutput?.Endpoint.Id;
-        Outputs = Devices.Where(row => row.Eligible || row.Requested || row.Selected).ToArray();
-        VisibleDevices = Devices.Where(row => row.Present || row.Requested || row.Selected).ToArray();
+        // Keep the same list when its rows are unchanged. A new list makes every bound row view rebuild.
+        var outputs = Devices.Where(row => row.Eligible || row.Requested || row.Selected).ToArray();
+        if (!outputs.SequenceEqual(Outputs))
+        {
+            Outputs = outputs;
+        }
+
+        var visible = Devices.Where(row => row.Present || row.Requested || row.Selected).ToArray();
+        if (!visible.SequenceEqual(VisibleDevices))
+        {
+            VisibleDevices = visible;
+        }
         CalibrationOutput = Outputs.FirstOrDefault(row => row.Eligible && row.Endpoint.Id == calibrationId)
             ?? Outputs.FirstOrDefault(row => row.Eligible && row.Selected) ?? Outputs.FirstOrDefault(row => row.Eligible);
     }

@@ -270,6 +270,33 @@ public sealed class DesktopTests : IDisposable
         Assert.Contains(model.Devices, row => row.Endpoint.Id == added.Id);
     }
 
+    [Fact]
+    public async Task StartAndStopKeepTheDeviceListsWhenTheirRowsAreUnchanged()
+    {
+        var audio = new TestAudio([Available]);
+        using var model = new MainViewModel(audio, new(_directory), new DesktopSettings(), null);
+        await model.RefreshAsync();
+        Assert.Single(model.Outputs).Selected = true;
+        var visible = model.VisibleDevices;
+        var outputs = model.Outputs;
+
+        var playback = model.TogglePlaybackCommand.ExecuteAsync(null);
+        await audio.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        model.Poll();
+        Assert.True(model.Running);
+        audio.AllowCleanup.TrySetResult();
+        await model.TogglePlaybackCommand.ExecuteAsync(null);
+        await playback.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        if (model.RefreshOutputsCommand.ExecutionTask is { } refresh)
+        {
+            await refresh.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+
+        // Replacing a list rebuilds every row view bound to it; repeated rebuilds retained memory in the app.
+        Assert.Same(visible, model.VisibleDevices);
+        Assert.Same(outputs, model.Outputs);
+    }
+
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
     private sealed class TestAudio(IReadOnlyList<EndpointInfo> endpoints, string? refusedOutput = null) : IDesktopAudio
