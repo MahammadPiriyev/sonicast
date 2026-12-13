@@ -340,15 +340,18 @@ See the [Phase 07 report](phases/PHASE-07.md) for results.
 
 Result on 2026-12-13, Windows Server 2025 runner, commit `b4bd26e`: 53/53 PASS ([run](https://github.com/MahammadPiriyev/sonicast/actions/runs/49109267209)). Local hardware-independent Release suite for the same commit: 512/512 PASS; non-audible device cases: 11/11 PASS (run before the test-only change).
 
-Manual checks on a consumer Windows 11 PC, which the server-based runner does not replace (all PENDING):
+Manual checks on a consumer Windows 11 PC, which the server-based runner does not replace. Results are as reported by the maintainer on 2026-12-13 for the locally built installer of `b4bd26e`; they were confirmed as a whole, without per-device details or measurements.
 
-| Check | Result to record |
+| Check | Result |
 |---|---|
-| Download the installer with a browser and start it | SmartScreen wording and whether the documented steps match |
-| Install with the wizard, using the launch and Desktop shortcut options | Each page reads correctly in the dark style at 100 % and higher display scaling |
-| Start menu, taskbar and tray icons | Sharp icon in light and dark Windows themes |
-| Uninstall from Settings > Apps while the app is in the tray | Prompt to close appears; removal completes after closing |
-
+| Install with the wizard, including the launch and Desktop shortcut options; wizard readable | PASS (maintainer-reported) |
+| Start menu, taskbar and tray icons | PASS (maintainer-reported) |
+| Add an output, play audio, device volume, mute and Master | PASS (maintainer-reported) |
+| Wired fast unplug and replug restores sound and volume | PASS (maintainer-reported) |
+| 30-minute audible session with two outputs | PASS (maintainer-reported) |
+| Uninstall from Settings > Apps while the app is in the tray; settings kept | PASS (maintainer-reported) |
+| Download the installer with a browser and start it (SmartScreen wording) | PENDING: needs a published or downloaded file |
+| Wizard and icons at higher display scaling and in both Windows themes | PENDING |
 
 ## Phase 04 final physical validation (tests A–H, M)
 

@@ -56,7 +56,7 @@ dotnet test --project tests/Sonicast.Audio.Windows.Tests/Sonicast.Audio.Windows.
 | Release build script | PASS |
 | Published app starts with the runtime from its own folder, window closes normally | PASS |
 | Installer welcome page renders in the dark style (opened, not installed) | PASS |
-| Installation or uninstallation on the maintainer PC | Not performed |
+| Installation and uninstallation on the maintainer PC | Performed by the maintainer, see Physical validation |
 
 ### Isolated installer validation
 
@@ -82,7 +82,7 @@ The `CI` workflow had been failing on `main` since the Phase 04 push (`c5a3111`)
 
 ### Physical validation
 
-Unchanged from [Phase 07](PHASE-07.md#physical-validation): audible, Bluetooth, USB, HDMI, sleep and wake, and acoustic checks are PENDING. No audio was played in this phase.
+On 2026-12-13 the maintainer installed the locally built installer on a Windows 11 PC and reported that installation, playback, wired fast reconnect, a 30-minute two-output session and uninstall worked. [Manual results](../TESTING.md#phase-08-installer-validation). No measurements were recorded. The other items from [Phase 07](PHASE-07.md#physical-validation), including USB, HDMI, two Bluetooth devices, sleep and wake, and acoustic checks, remain PENDING. The automated phase work itself played no audio.
 
 ## Release readiness
 
@@ -92,8 +92,8 @@ The package is built and passes the automated installer checks. Before a public 
 |---|---|
 | Merge `release/0.1.0-beta.1` into `main`, push the `v0.1.0-beta.1` tag, publish the draft | Needs approval |
 | Repository visibility: it is private, so the public cannot download from it | Maintainer decision |
-| Wired fast reconnect check and a 30-minute audible two-output session ([Phase 07](PHASE-07.md)) | PENDING |
-| [Manual installer checks](../TESTING.md#phase-08-installer-validation) on a consumer Windows 11 PC | PENDING |
+| Wired fast reconnect check and a 30-minute audible two-output session ([Phase 07](PHASE-07.md)) | PASS (maintainer-reported) |
+| [Manual installer checks](../TESTING.md#phase-08-installer-validation) on a consumer Windows 11 PC | PASS (maintainer-reported); SmartScreen wording and display scaling PENDING |
 | README screenshot shows a single muted device; retake with two outputs connected | Recommended |
 | Code signing | No certificate; released unsigned and documented |
 
