@@ -418,7 +418,13 @@ public sealed class AdaptiveRingConcurrencyTests(ITestOutputHelper output)
                     }
 
                     lastCallFull = real == request;
-                    if (id % 3 == 1)
+                    if (real < request)
+                    {
+                        // Nothing left to read: give up the processor, or more readers than processors can
+                        // starve the writer for longer than the time bound.
+                        Thread.Sleep(1);
+                    }
+                    else if (id % 3 == 1)
                     {
                         Thread.SpinWait(30);
                     }
