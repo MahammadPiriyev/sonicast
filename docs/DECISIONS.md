@@ -247,3 +247,7 @@ The Windows build is released as a public Beta before Linux and macOS work start
 ## D-052 · 2026-12-13 · Accepted — Per-user Inno Setup installer and self-contained folder publish
 
 The Windows Beta ships as a per-user Inno Setup installer and a portable ZIP, both from one self-contained win-x64 ReadyToRun publish. Per-user installation needs no administrator rights. The application is published as a folder without trimming or single-file bundling: trimming is unsafe for the reflection and COM interop the UI and audio libraries use, and single-file native extraction adds a startup step and antivirus friction for no user benefit. Release publish omits debug symbols because the XAML compiler records local source paths in them; package PDB and XML documentation files are removed. Inno Setup 6.7.4 is a build tool pinned by SHA-256, not a runtime dependency. MSIX was not selected because it requires a signing certificate to install outside the Store. Builds are unsigned until a certificate exists, which the user documentation states. Version tags create a draft pre-release only; publishing stays manual. [Phase 08](phases/PHASE-08.md) · [Inno Setup](https://jrsoftware.org/isinfo.php)
+
+## D-053 · 2026-12-13 · Accepted — First public release is 0.1.0
+
+The maintainer publishes the Windows build as `0.1.0`, a regular release, instead of `0.1.0-beta.1`. This replaces the Beta label in D-051; the Windows-first order is unchanged. Unverified hardware cases stay listed under known limitations in the release notes. [Phase 08](phases/PHASE-08.md)

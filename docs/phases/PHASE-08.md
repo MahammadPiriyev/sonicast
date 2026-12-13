@@ -2,6 +2,10 @@
 
 **Status:** implementation and isolated installer validation complete (2026-12-13). Nothing is published; merging, tagging and publishing wait for approval.
 
+## Release version
+
+Packaging and validation were done as `0.1.0-beta.1`. The maintainer then decided to publish it as `0.1.0` (D-053); the sections below record the Beta-named builds. The only difference is the version and the wording of user documents.
+
 ## Objectives and scope
 
 Package the first Windows Beta, 0.1.0-beta.1, with an installer, a portable ZIP, checksums, a release pipeline and end-user documentation. Feature freeze applies. Publishing a release, pushing a version tag and Phase 09 need separate approval.

@@ -1,7 +1,8 @@
 name: Release
 
 # release/** branches rehearse the whole pipeline without publishing anything.
-# A version tag additionally creates a draft pre-release that a maintainer publishes by hand.
+# A version tag additionally creates a draft release that a maintainer publishes by hand. A version with a
+# suffix such as -beta.1 is marked as a pre-release.
 on:
   push:
     branches: ['release/**']
@@ -67,7 +68,7 @@ jobs:
           if-no-files-found: ignore
 
   draft-release:
-    name: Draft pre-release
+    name: Draft release
     needs: package
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -86,5 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.package.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --draft --prerelease --verify-tag \
+          flags=(--draft --verify-tag)
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* "${flags[@]}" \
             --title "Sonicast $VERSION" --notes-file "docs/releases/$VERSION.md"

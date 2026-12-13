@@ -6,7 +6,7 @@ Sonicast plays your PC's sound on several devices at once, for example your spea
 
 ![Sonicast main window](docs/images/sonicast.png)
 
-> Sonicast is in **Beta**. It works on the setups we have tried, but not every kind of device has been tested yet. See [Known limitations](#known-limitations).
+> Sonicast is an early release. It works on the setups we have tried, but not every kind of device has been tested yet. See [Known limitations](#known-limitations).
 
 ## Requirements
 
@@ -27,13 +27,13 @@ Get Sonicast from the [Releases page](https://github.com/MahammadPiriyev/sonicas
 
 ### Windows SmartScreen
 
-Sonicast Beta is not code-signed, so Windows may show **"Windows protected your PC"** when you start the installer. Before you decide to run it:
+Sonicast is not code-signed, so Windows may show **"Windows protected your PC"** when you start the installer. Before you decide to run it:
 
 1. Make sure you downloaded it from the Releases page above.
 2. Check the file against `SHA256SUMS.txt`. In PowerShell:
 
    ```powershell
-   Get-FileHash .\Sonicast-Setup-0.1.0-beta.1-x64.exe -Algorithm SHA256
+   Get-FileHash .\Sonicast-Setup-0.1.0-x64.exe -Algorithm SHA256
    ```
 
 If both are right and you choose to continue, select **More info**, then **Run anyway**. If the checksum differs, delete the file.
@@ -109,4 +109,4 @@ Sonicast is open source under the [MIT License](LICENSE). It includes components
 
 ## For developers
 
-See [Building Sonicast](docs/BUILDING.md), [Architecture](docs/ARCHITECTURE.md) and the [Roadmap](docs/ROADMAP.md). Linux and macOS versions are planned after the Windows Beta.
+See [Building Sonicast](docs/BUILDING.md), [Architecture](docs/ARCHITECTURE.md) and the [Roadmap](docs/ROADMAP.md). Linux and macOS versions are planned after the Windows release.

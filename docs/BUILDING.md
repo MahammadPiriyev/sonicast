@@ -42,5 +42,5 @@ The output in `artifacts/dist` is the installer, the portable ZIP and `SHA256SUM
 
 1. Set the version in `Directory.Build.props` and write `docs/releases/<version>.md`.
 2. Push a `release/<version>` branch. The [release workflow](../.github/workflows/release.yml) builds, tests, packages and exercises the installer without publishing.
-3. After review, push the tag `v<version>`. The workflow creates a **draft** pre-release with the files attached.
+3. After review, push the tag `v<version>`. The workflow creates a **draft** release with the files attached; a version with a suffix is marked as a pre-release.
 4. Check the draft and publish it by hand.

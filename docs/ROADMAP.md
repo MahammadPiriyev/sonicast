@@ -20,7 +20,7 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 | 11 | Cross-platform testing and optimization | Planned |
 | 12 | Cross-platform packaging and stable release | Planned |
 
-**Release strategy: Windows first.** The Windows build ships as a public Beta before other platforms. Linux and macOS backends follow on the same portable Core, and the stable cross-platform release comes after their validation. [D-051](DECISIONS.md)
+**Release strategy: Windows first.** The Windows build ships as release 0.1.0 before other platforms (D-053). Linux and macOS backends follow on the same portable Core, and the stable cross-platform release comes after their validation. [D-051](DECISIONS.md)
 
 ## Phase 00 — Initialization
 - **Objectives:** repository structure, coding standards, documentation.

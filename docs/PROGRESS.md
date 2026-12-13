@@ -4,6 +4,8 @@ _Last updated: 2026-12-13_
 
 ## Current phase
 
+The first public release is `0.1.0`, not a Beta (D-053). The paragraphs below describe the Beta-named validation builds.
+
 **Phase 08 — Windows Beta packaging and release: implementation complete, nothing published.** Version 0.1.0-beta.1 has a per-user installer, a portable ZIP, SHA-256 checksums, a release workflow, MIT license, user documentation and release notes. The workflow passed on a clean hosted Windows runner, including 53/53 install, upgrade and uninstall checks. The local Release suite passed 512 automated cases and 11 non-audible device cases. The maintainer then installed it on Windows 11 and reported installation, playback, wired reconnect, a 30-minute two-output session and uninstall as working. The work is on `main`; the version tag and the release wait for approval. [Phase 08 report](phases/PHASE-08.md)
 
 Open before the Beta is announced: repository visibility, the README screenshot, the SmartScreen wording check, and an intermittent allocation test on the macOS CI job. [Release readiness](phases/PHASE-08.md#release-readiness)
@@ -76,4 +78,4 @@ First wired and Bluetooth checks were performed by ear. Acoustic measurements, A
 
 ## Next phase
 
-Release the Beta only after approval and the open items above. Phase 09 (Linux audio backend) requires separate approval. [Roadmap](ROADMAP.md)
+Publish 0.1.0 and keep the open items above visible as known limitations. Phase 09 (Linux audio backend) requires separate approval. [Roadmap](ROADMAP.md)
