@@ -6,6 +6,8 @@ Sonicast plays your PC's sound on several devices at once, for example your spea
 
 **[Download for Windows](https://github.com/MahammadPiriyev/sonicast/releases/latest)**
 
+https://github.com/user-attachments/assets/fc2455ff-dbc0-497f-9962-96dc27f41bc0
+
 <p align="center">
   <img src="docs/images/sonicast.png" width="560" alt="Sonicast main window: AirPods as the Windows default, speakers ready to be added and a headset that is not connected">
 </p>
