@@ -4,7 +4,11 @@
 
 Sonicast plays your PC's sound on several devices at once, for example your speakers and a pair of Bluetooth headphones. It runs entirely on your computer: no account, no cloud, no telemetry and no drivers to install.
 
-![Sonicast main window](docs/images/sonicast.png)
+**[Download for Windows](https://github.com/MahammadPiriyev/sonicast/releases/latest)**
+
+<p align="center">
+  <img src="docs/images/sonicast.png" width="560" alt="Sonicast main window: AirPods as the Windows default, speakers ready to be added and a headset that is not connected">
+</p>
 
 > Sonicast is an early release. It works on the setups we have tried, but not every kind of device has been tested yet. See [Known limitations](#known-limitations).
 
@@ -46,16 +50,39 @@ If both are right and you choose to continue, select **More info**, then **Run a
 ## Quick start
 
 1. **Connect.** Pair or plug in your devices in Windows as usual.
-2. **Select.** Open Sonicast and switch on each device you want to add.
-3. **Listen.** Play anything on your PC. It now comes out of every selected device.
+2. **Select.** Open Sonicast and turn on the switch next to each device you want to add. Sound starts on it right away.
+3. **Listen.** Play anything on your PC.
 
-The device that Windows is set to use (the *default* device) already plays on its own, so Sonicast shows it as **Windows default, plays directly**. Switch on the *other* devices.
+To stop, turn the switches off or press the button in the bottom left. Press it again to start on the devices you used last; the line next to it names them.
 
-Each device has its own volume and mute. The **Master** level at the bottom changes what Sonicast sends to all added devices. Use **Listening to** to send only one app instead of all system audio.
+## What you see
 
-![Sonicast settings](docs/images/sonicast-settings.png)
+| On screen | What it means |
+|---|---|
+| **Windows default, plays directly** | The device Windows is set to use. It already plays on its own, so it has no switch. Add your *other* devices. |
+| A switch | Turns Sonicast's sound on or off for that device. |
+| Slider and speaker icon | The volume and mute of that device. |
+| **Not connected** | A device Sonicast knows that is not available right now. |
+| **Master** | The level Sonicast sends to all added devices. |
+| **Listening to** | All system audio, or only one app. |
 
-In Settings you can choose the Light or Dark appearance, keep Sonicast running in the tray when you close the window, and control automatic reconnection.
+In the picture above, the AirPods are the Windows default and the speakers can be added next to them.
+
+### Devices that are not connected yet
+
+Devices you have used stay in the list. If the ones you selected are not connected, you can still press Start: Sonicast waits for them.
+
+<p align="center">
+  <img src="docs/images/sonicast-waiting.png" width="460" alt="Speakers as the Windows default and two headphones that are not connected">
+</p>
+
+### Settings
+
+Choose the System, Light or Dark appearance, keep Sonicast in the tray when you close the window, and control automatic reconnection. **Advanced** holds sync, delays, calibration and diagnostics.
+
+<p align="center">
+  <img src="docs/images/sonicast-settings.png" width="460" alt="Sonicast settings panel">
+</p>
 
 ## Supported audio devices
 
@@ -80,7 +107,7 @@ Bluetooth devices play later than wired ones. This delay comes from the device a
 |---|---|
 | A device is missing | Check that Windows shows it under **Settings > System > Sound**, and that it is not disabled there. |
 | I cannot switch on a device | It is probably the Windows default, which plays on its own. To have Sonicast send audio to it, choose another default device in Windows. |
-| No sound from an added device | Check that something is playing, the device row is switched on and not muted, and **Master** is above zero. |
+| No sound from an added device | Check that something is playing, the device's switch is on and it is not muted, and **Master** is above zero. |
 | Devices sound out of step | See [Bluetooth delay](#bluetooth-delay). |
 | Bluetooth headphones suddenly sound muffled | Another app may be using their microphone, which puts them in call mode. Close that app or choose a different microphone for it. |
 | Audio stutters | Keep Bluetooth devices charged and close to the PC, and close heavy programs. |
