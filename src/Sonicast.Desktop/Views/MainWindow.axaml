@@ -134,6 +134,20 @@
     <Style Selector="Window.narrow views|SignalMeter">
       <Setter Property="Width" Value="96" />
     </Style>
+    <Style Selector="Slider.master">
+      <Setter Property="Width" Value="120" />
+    </Style>
+    <Style Selector="TextBlock.status">
+      <Setter Property="TextWrapping" Value="NoWrap" />
+    </Style>
+    <!-- Give the status line room at the minimum width so its guidance is not cut off. -->
+    <Style Selector="Window.narrow Slider.master">
+      <Setter Property="Width" Value="72" />
+    </Style>
+    <Style Selector="Window.narrow TextBlock.status">
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="MaxLines" Value="2" />
+    </Style>
     <Style Selector="Border#Sheet">
       <Setter Property="RenderTransform" Value="translateX(470px)" />
     </Style>
@@ -337,13 +351,13 @@
           <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
             <TextBlock Classes="heading" Text="{Binding Headline}" TextTrimming="CharacterEllipsis"
                        AutomationProperties.LiveSetting="Polite" />
-            <TextBlock Classes="caption" Text="{Binding StatusDetail}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+            <TextBlock Classes="caption status" Text="{Binding StatusDetail}" TextTrimming="CharacterEllipsis"
                        ToolTip.Tip="{Binding StatusDetail}" />
           </StackPanel>
           <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
                       ToolTip.Tip="Master level for everything Sonicast casts. Each device keeps its own Windows volume.">
             <TextBlock Classes="label" Text="Master" VerticalAlignment="Center" />
-            <Slider Width="120" Minimum="0" Maximum="100" SmallChange="2" LargeChange="10"
+            <Slider Classes="master" Minimum="0" Maximum="100" SmallChange="2" LargeChange="10"
                     Value="{Binding MasterVolume, Mode=TwoWay}" VerticalAlignment="Center"
                     AutomationProperties.Name="Master level" />
             <TextBlock Classes="figure" Width="26" Text="{Binding MasterVolume, StringFormat='{}{0:0}'}" />
