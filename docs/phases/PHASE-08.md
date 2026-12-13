@@ -1,6 +1,6 @@
 # Phase 08 — Windows Beta packaging and release
 
-**Status:** implementation and isolated installer validation complete (2026-12-13). Nothing is published; merging, tagging and publishing wait for approval.
+**Status:** implementation and isolated installer validation complete (2026-12-13). Published as [0.1.0](https://github.com/MahammadPiriyev/sonicast/releases/tag/v0.1.0) on the same day with the maintainer's approval.
 
 ## Release version
 

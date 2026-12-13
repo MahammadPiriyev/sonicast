@@ -4,7 +4,7 @@ _Last updated: 2026-12-13_
 
 ## Current phase
 
-The first public release is `0.1.0`, not a Beta (D-053). The paragraphs below describe the Beta-named validation builds.
+**[Release 0.1.0](https://github.com/MahammadPiriyev/sonicast/releases/tag/v0.1.0) was published on 2026-12-13** as the latest release, not a Beta (D-053). The release workflow passed for tag `v0.1.0`, including the installer checks. The CI workflow still has intermittent allocation-test failures on the Linux and macOS jobs; its Windows jobs passed. The paragraphs below describe the Beta-named validation builds that preceded it.
 
 **Phase 08 — Windows Beta packaging and release: implementation complete, nothing published.** Version 0.1.0-beta.1 has a per-user installer, a portable ZIP, SHA-256 checksums, a release workflow, MIT license, user documentation and release notes. The workflow passed on a clean hosted Windows runner, including 53/53 install, upgrade and uninstall checks. The local Release suite passed 512 automated cases and 11 non-audible device cases. The maintainer then installed it on Windows 11 and reported installation, playback, wired reconnect, a 30-minute two-output session and uninstall as working. The work is on `main`; the version tag and the release wait for approval. [Phase 08 report](phases/PHASE-08.md)
 

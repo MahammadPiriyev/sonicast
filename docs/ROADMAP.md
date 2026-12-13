@@ -14,7 +14,7 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 | 05 | Avalonia desktop UI | Implemented and validated without audible playback ([report](phases/PHASE-05.md)) |
 | 06 | Device lifecycle and recovery | Implemented; Bluetooth, USB and HDMI physical checks pending ([report](phases/PHASE-06.md)) |
 | 07 | Windows final testing and optimization | Closed for implementation; physical checks PENDING ([report](phases/PHASE-07.md)) |
-| 08 | Windows Beta packaging and release | Packaged and validated; publication awaiting approval ([report](phases/PHASE-08.md)) |
+| 08 | Windows Beta packaging and release | Complete: [0.1.0](https://github.com/MahammadPiriyev/sonicast/releases/tag/v0.1.0) published ([report](phases/PHASE-08.md)) |
 | 09 | Linux audio backend | Planned |
 | 10 | macOS audio backend | Planned |
 | 11 | Cross-platform testing and optimization | Planned |
