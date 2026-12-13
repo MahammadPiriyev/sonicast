@@ -4,9 +4,9 @@ _Last updated: 2026-12-13_
 
 ## Current phase
 
-**Phase 07 — Windows final testing and optimization is complete with automated and silent validation.** Feature freeze applied. Fixed: Windows volume tracking after a fast reconnect, a stale device list after Stop, private memory growth of about 1.5 MiB per Start/Stop (present since the redesign), and the status line at the minimum width. Runtime-specific publish is now precompiled, which cut the median time to the first window from 3.58 s to 1.95 s. Debug and Release builds passed with warnings as errors; the Release suite passed 511 automated cases and 11 non-audible device cases. A silent session on a muted endpoint measured 6.8–7.6 % of one core with stable memory. Physical checks with audible playback, Bluetooth, USB and HDMI remain PENDING. [Phase 07 report](phases/PHASE-07.md)
+**Phase 07 — Windows final testing and optimization is closed for implementation.** The maintainer accepted the code, automated test and performance work. Feature freeze applied. Fixed: Windows volume tracking after a fast reconnect, a stale device list after Stop, private memory growth of about 1.5 MiB per Start/Stop (present since the redesign), and the status line at the minimum width. Runtime-specific publish is now precompiled, which cut the median time to the first window from 3.58 s to 1.95 s. Debug and Release builds passed with warnings as errors; the Release suite passed 511 automated cases and 11 non-audible device cases. A silent session on a muted endpoint measured 6.8–7.6 % of one core with stable memory. Physical checks with audible playback, Bluetooth, USB and HDMI remain PENDING. [Phase 07 report](phases/PHASE-07.md)
 
-The Windows build is released first as a public Beta (D-051). Phase 08, Windows Beta packaging and release, requires approval. [Roadmap](ROADMAP.md)
+The Windows build is released first as a public Beta (D-051). **Next: Phase 08 — Windows Beta packaging and release, ready to start and waiting for approval.** [Roadmap](ROADMAP.md)
 
 ## Phase 06 baseline
 

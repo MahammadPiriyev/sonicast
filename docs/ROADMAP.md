@@ -13,8 +13,8 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 | 04 | Synchronization and latency compensation | Software complete with automated validation; physical audio and A/V validation pending ([report](phases/PHASE-04.md)) |
 | 05 | Avalonia desktop UI | Implemented and validated without audible playback ([report](phases/PHASE-05.md)) |
 | 06 | Device lifecycle and recovery | Implemented; Bluetooth, USB and HDMI physical checks pending ([report](phases/PHASE-06.md)) |
-| 07 | Windows final testing and optimization | Complete with automated and silent validation; physical checks pending ([report](phases/PHASE-07.md)) |
-| 08 | Windows Beta packaging and release | Planned |
+| 07 | Windows final testing and optimization | Closed for implementation; physical checks PENDING ([report](phases/PHASE-07.md)) |
+| 08 | Windows Beta packaging and release | Next; awaiting approval |
 | 09 | Linux audio backend | Planned |
 | 10 | macOS audio backend | Planned |
 | 11 | Cross-platform testing and optimization | Planned |

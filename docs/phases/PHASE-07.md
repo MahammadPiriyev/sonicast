@@ -1,5 +1,7 @@
 # Phase 07 — Windows final testing and optimization
 
+**Status:** closed for implementation. The maintainer accepted the code, automated test and performance results. Physical checks listed below stay PENDING until they are executed.
+
 ## Objectives and scope
 
 Bring the Windows desktop build to a stable, measured state for a public Beta. Feature freeze applies: fix defects, reduce measured overhead and polish the existing single screen without new pages or functions. Packaging, an installer and publishing a release belong to Phase 08 and need separate approval.
