@@ -310,6 +310,21 @@ For physical checks, apply HW-SAFE-00 first and ask the maintainer to perform ea
 
 See the [Phase 06 report](phases/PHASE-06.md) for completed and pending cases.
 
+## Phase 07 resource and release checks
+
+Use a Release build and close other heavy workloads. Record the host, build type and every run, not only the best one.
+
+| Check | Procedure | Result to record |
+|---|---|---|
+| Startup | Launch the app five times; time from process start to the first main window handle. Compare a `dotnet build` output with a `dotnet publish -r win-x64` output. | Median and range per build. |
+| Idle | Wait 30 s after the window appears, then sample process CPU time, private bytes, working set, handles and threads over 60 s. | CPU seconds per minute and the counters. |
+| Active session | Cast to one output for at least 60 s with the window visible. Without approval for audible playback, use only an endpoint that Windows already reports as muted at volume 0, confirm that state before and after, and change no Windows setting. | CPU as a share of one core and of all CPUs, the counters, and the muted state. |
+| Repeated Start/Stop | Drive Start and Stop through UI Automation, 400 ms each, in batches of 40, and sample 20 s after each batch. | Private bytes and handles per batch. A steady rise across batches is a defect. |
+| Rapid reconnect | While idle, unplug and replug a wired output within a second, then change its Windows volume with the keyboard. Repeat while casting. | Whether the row follows the Windows volume after the reconnect. |
+| Simulated outputs | Paced benchmark with 2, 3 and 5 outputs (see the [benchmark README](../tools/Sonicast.Core.Benchmarks/README.md)). | Process CPU, underruns, overruns, drops and end-window corrections. Label as simulated. |
+
+See the [Phase 07 report](phases/PHASE-07.md) for results.
+
 ## Phase 04 final physical validation (tests A–H, M)
 
 **Partly checked by ear.** The [Phase 04 report](phases/PHASE-04.md#physical-session-wired--bluetooth-by-ear) records tests A–C and the pending checks. Every step that plays sound needs the maintainer's explicit go-ahead. No microphone is used by Sonicast; a phone or external recorder is used only for measurement and nothing is stored by Sonicast.

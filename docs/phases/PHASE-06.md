@@ -69,5 +69,5 @@ Release build with warnings as errors passed with 0 warnings. The hardware-indep
 
 - Output identity is the exact Windows endpoint ID. Re-pairing a device or replacing its driver can require selecting its new endpoint. A headphone profile switch follows the same rule.
 - Existing synchronized outputs approach a new timing target at a bounded correction rate. Large changes can take longer to converge. Acoustic alignment still depends on valid calibration and physical measurement.
-- A device that is removed and returns between two catalog snapshots keeps its earlier volume control until its next state change. Its Windows volume row may then stop following external changes.
+- A device that was removed and returned between two catalog snapshots kept its earlier volume control, so its row could stop following Windows. Fixed in [Phase 07](PHASE-07.md).
 - A driver call that never returns cannot be safely disposed underneath its render thread. Sonicast keeps the lease while draining a retired generation and releases it when the old stream closes or the process exits.

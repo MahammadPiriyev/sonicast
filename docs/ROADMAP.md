@@ -12,12 +12,15 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 | 03 | Production Core Audio Engine | Main at the Phase 03 baseline, with Windows and maintainer playback validation ([report](phases/PHASE-03.md)) |
 | 04 | Synchronization and latency compensation | Software complete with automated validation; physical audio and A/V validation pending ([report](phases/PHASE-04.md)) |
 | 05 | Avalonia desktop UI | Implemented and validated without audible playback ([report](phases/PHASE-05.md)) |
-| 06 | Device lifecycle and recovery | In verification ([report](phases/PHASE-06.md)) |
-| 07 | Linux audio backend | Planned |
-| 08 | macOS audio backend | Planned |
-| 09 | Cross-platform testing and optimization | Planned |
-| 10 | Packaging and distribution | Planned |
-| 11 | Public release | Planned |
+| 06 | Device lifecycle and recovery | Implemented; Bluetooth, USB and HDMI physical checks pending ([report](phases/PHASE-06.md)) |
+| 07 | Windows final testing and optimization | Complete with automated and silent validation; physical checks pending ([report](phases/PHASE-07.md)) |
+| 08 | Windows Beta packaging and release | Planned |
+| 09 | Linux audio backend | Planned |
+| 10 | macOS audio backend | Planned |
+| 11 | Cross-platform testing and optimization | Planned |
+| 12 | Cross-platform packaging and stable release | Planned |
+
+**Release strategy: Windows first.** The Windows build ships as a public Beta before other platforms. Linux and macOS backends follow on the same portable Core, and the stable cross-platform release comes after their validation. [D-051](DECISIONS.md)
 
 ## Phase 00 — Initialization
 - **Objectives:** repository structure, coding standards, documentation.
@@ -62,22 +65,24 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 - **Objectives:** hot-plug, Bluetooth reconnect, default-device changes, state recovery, graceful errors.
 - **Acceptance:** documented hardware scenarios (unplug/replug, BT power cycle, sleep/resume) pass on real devices.
 
-## Phase 07 — Linux audio backend
+## Phase 07 — Windows final testing and optimization
+- **Objectives:** feature freeze; fix stability defects, measure and reduce resource use, polish the existing screen, and record automated, simulated and physical results separately.
+- **Acceptance:** warning-free builds, regression tests for fixed defects, before/after measurements, and release blockers listed. [Report](phases/PHASE-07.md)
 
+## Phase 08 — Windows Beta packaging and release
+- **Objectives:** self-contained Windows package, release workflow, license, contributor documents, release notes and a public Beta.
+
+## Phase 09 — Linux audio backend
 - **Objectives:** implement and verify PipeWire endpoint discovery, eligible capture, rendering, and lifecycle handling on supported Linux configurations.
 
-## Phase 08 — macOS audio backend
-
+## Phase 10 — macOS audio backend
 - **Objectives:** implement and verify Core Audio endpoint discovery, eligible capture, rendering, permissions, and lifecycle handling on supported macOS versions.
 
-## Phase 09 — Cross-platform testing and optimization
-- **Objectives:** reliability, audio quality (glitch counting), latency, CPU, memory, thread safety, long-running (≥8h) stability.
+## Phase 11 — Cross-platform testing and optimization
+- **Objectives:** reliability, audio quality (glitch counting), latency, CPU, memory, thread safety, long-running (≥8h) stability on every platform.
 
-## Phase 10 — Packaging and distribution
-- **Objectives:** produce self-contained, platform-specific packages and prepare release workflows.
-
-## Phase 11 — Public release
-- **Objectives:** license decision, CONTRIBUTING, CODE_OF_CONDUCT, public docs, release notes.
+## Phase 12 — Cross-platform packaging and stable release
+- **Objectives:** platform-specific packages and the stable release across Windows, Linux and macOS.
 
 ## Phase completion protocol
 Each phase document in `docs/phases/` must contain: objectives, deliverables, acceptance criteria, task dependencies,

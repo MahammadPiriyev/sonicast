@@ -4,7 +4,13 @@ _Last updated: 2026-12-13_
 
 ## Current phase
 
-**Phase 06 — Device lifecycle and recovery is in verification.** Desktop output changes now use a persistent capture session with independent output attachment and retirement. Windows notifications drive device discovery and bounded recovery. [Phase 06 report](phases/PHASE-06.md)
+**Phase 07 — Windows final testing and optimization is complete with automated and silent validation.** Feature freeze applied. Fixed: Windows volume tracking after a fast reconnect, a stale device list after Stop, private memory growth of about 1.5 MiB per Start/Stop (present since the redesign), and the status line at the minimum width. Runtime-specific publish is now precompiled, which cut the median time to the first window from 3.58 s to 1.95 s. Debug and Release builds passed with warnings as errors; the Release suite passed 511 automated cases and 11 non-audible device cases. A silent session on a muted endpoint measured 6.8–7.6 % of one core with stable memory. Physical checks with audible playback, Bluetooth, USB and HDMI remain PENDING. [Phase 07 report](phases/PHASE-07.md)
+
+The Windows build is released first as a public Beta (D-051). Phase 08, Windows Beta packaging and release, requires approval. [Roadmap](ROADMAP.md)
+
+## Phase 06 baseline
+
+**Phase 06 — Device lifecycle and recovery.** Desktop output changes use a persistent capture session with independent output attachment and retirement. Windows notifications drive device discovery and bounded recovery. [Phase 06 report](phases/PHASE-06.md)
 
 The desktop was redesigned as a single screen with custom controls, Dark/Light/System appearance and two-way Windows endpoint volume per device. The Release suite passed 507 automated cases and 11 non-audible device cases. Casting, mixer volume sync and a wired unplug/replug were confirmed manually; Bluetooth hardware volume, USB and HDMI checks remain pending. [Desktop redesign](phases/PHASE-06.md#desktop-redesign)
 
@@ -66,4 +72,4 @@ First wired and Bluetooth checks were performed by ear. Acoustic measurements, A
 
 ## Next phase
 
-The remaining Phase 04 physical checks are tracked separately from the Phase 06 lifecycle matrix. Phase 07 requires separate approval. [Roadmap](ROADMAP.md)
+Before the Beta is announced, run the wired fast reconnect check and one 30-minute audible two-output session (see Phase 07 release readiness). Phase 08 requires separate approval. [Roadmap](ROADMAP.md)
