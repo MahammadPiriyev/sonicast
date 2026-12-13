@@ -6,7 +6,7 @@ namespace Sonicast.Core.Tests.Engine;
 
 /// <summary>
 /// Review finding L8: the steady-state audio path (tone producer → ring → N pipelines → fake sinks) must not
-/// allocate. Measured process-wide while only the engine threads are busy (serial collection). SIMULATED.
+/// allocate. Measured per audio thread, so test-host and runtime allocations do not count. SIMULATED.
 /// </summary>
 [Collection(EngineCollection.Name)]
 public class EngineAllocationTests(ITestOutputHelper output)
@@ -23,19 +23,22 @@ public class EngineAllocationTests(ITestOutputHelper output)
         rig.WaitAllAudible();
         Thread.Sleep(300); // warm-up: JIT and first-call paths
 
-        var before = GC.GetTotalAllocatedBytes(precise: true);
+        var totalBefore = GC.GetTotalAllocatedBytes(precise: true);
+        var threadsBefore = rig.AudioThreadAllocatedBytes();
+        var producedBefore = rig.Source.FramesProduced;
         var writesBefore = rig.Sinks.Sum(s => (long)s.WriteCalls);
         Thread.Sleep(1000);
-        var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        var total = GC.GetTotalAllocatedBytes(precise: true) - totalBefore;
+        var allocated = rig.AudioThreadAllocatedBytes().Zip(threadsBefore, (after, before) => after - before).ToArray();
         var writes = rig.Sinks.Sum(s => (long)s.WriteCalls) - writesBefore;
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"SIMULATED 8 sinks, sync {synchronize}, 1 s steady state: {writes} render cycles, {allocated} bytes allocated process-wide"));
+            $"SIMULATED 8 sinks, sync {synchronize}, 1 s steady state: {writes} render cycles, {allocated.Sum()} bytes allocated by the audio threads ({total} process-wide)"));
 
         Assert.True(writes > 400, $"expected the pipelines to keep rendering, saw {writes} cycles");
+        Assert.True(rig.Source.FramesProduced > producedBefore, "expected the producer to keep running");
 
-        // Budget for test-host/runtime background noise only; any per-cycle allocation would exceed it by far
-        // (even 24 bytes per cycle would be > 19 KB).
-        Assert.True(allocated < 16 * 1024, $"steady-state audio path allocated {allocated} bytes in 1 s");
+        // Exactly zero on every render thread and on the producer: no background noise to budget for.
+        Assert.Equal(new long[allocated.Length], allocated);
     }
 }

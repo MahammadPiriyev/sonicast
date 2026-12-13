@@ -82,7 +82,7 @@ Application folder: 122.9 MiB. Both files are written to `artifacts/dist/` with 
 The `CI` workflow had been failing on `main` since the Phase 04 push (`c5a3111`); Phase 07 did not check it.
 
 - **Fixed:** the 16-reader ring tests exceeded their 40 s bound on four-processor runners. Restricting the local machine to four processors reproduced it. A drained test reader now sleeps for a millisecond; reader count and assertions are unchanged, and the 16-reader case takes about 5 s on 2, 4 and 16 processors. No product code changed. Full local suite afterwards: 512/512.
-- **Open:** on the macOS arm64 runner a process-wide allocation budget test fails intermittently (two of the last three runs, a different engine test each time). Windows and Linux jobs pass. The assertion guards audio-path allocation, so the budget was not raised without a diagnosis. It does not affect the Windows release workflow.
+- **Fixed, hosted confirmation PENDING:** the engine allocation tests failed intermittently, mostly on macOS arm64 but also once each on Linux and Windows, with 34 to 351 KB against budgets of 16 and 24 KB. They measured the whole process, so allocations outside the audio path counted. They now sample each render thread and the producer thread and require exactly zero bytes on each. A one-byte allocation injected into either loop fails all five cases; eight full local runs on three processors reported zero. No product code changed.
 
 ### Physical validation
 

@@ -51,6 +51,7 @@ public sealed class FakeRenderSink : IRenderSink
     private long _writeCalls;
     private long _nonSilentSamples;
     private long _overWrites;
+    private long _renderThreadAllocatedBytes;
     private int _initializeCount;
     private int _startCount;
     private int _stopCount;
@@ -151,6 +152,9 @@ public sealed class FakeRenderSink : IRenderSink
     /// <summary>Writes that exceeded the frames offered by <see cref="GetWritableFrames"/> (contract violations).</summary>
     public long OverWrites => Interlocked.Read(ref _overWrites);
 
+    /// <summary>Managed bytes allocated so far by the pipeline thread, as of its latest buffer wait.</summary>
+    public long RenderThreadAllocatedBytes => Volatile.Read(ref _renderThreadAllocatedBytes);
+
     /// <summary>Largest absolute sample value written since construction or the last <see cref="ResetPeak"/>.</summary>
     public float Peak => BitConverter.Int32BitsToSingle(Volatile.Read(ref _peakBits));
 
@@ -231,6 +235,8 @@ public sealed class FakeRenderSink : IRenderSink
     /// <inheritdoc />
     public bool WaitForBufferRequest(int timeoutMilliseconds)
     {
+        // Sampled once per render cycle, on the pipeline thread itself, so a test can tell what that thread allocated.
+        Volatile.Write(ref _renderThreadAllocatedBytes, GC.GetAllocatedBytesForCurrentThread());
         var deadline = Stopwatch.GetTimestamp() + (Stopwatch.Frequency * timeoutMilliseconds / 1000);
         while (true)
         {

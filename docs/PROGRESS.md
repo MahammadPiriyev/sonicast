@@ -4,11 +4,11 @@ _Last updated: 2026-12-13_
 
 ## Current phase
 
-**[Release 0.1.0](https://github.com/MahammadPiriyev/sonicast/releases/tag/v0.1.0) was published on 2026-12-13** as the latest release, not a Beta (D-053). The release workflow passed for tag `v0.1.0`, including the installer checks. The CI workflow still has intermittent allocation-test failures on the Linux and macOS jobs; its Windows jobs passed. The paragraphs below describe the Beta-named validation builds that preceded it.
+**[Release 0.1.0](https://github.com/MahammadPiriyev/sonicast/releases/tag/v0.1.0) was published on 2026-12-13** as the latest release, not a Beta (D-053). The release workflow passed for tag `v0.1.0`, including the installer checks. The intermittent allocation-test failures in the CI workflow (all three Core jobs) were traced to process-wide measurement; the tests now count allocations per audio thread. Hosted confirmation is PENDING. The paragraphs below describe the Beta-named validation builds that preceded it.
 
 **Phase 08 — Windows Beta packaging and release: implementation complete, nothing published.** Version 0.1.0-beta.1 has a per-user installer, a portable ZIP, SHA-256 checksums, a release workflow, MIT license, user documentation and release notes. The workflow passed on a clean hosted Windows runner, including 53/53 install, upgrade and uninstall checks. The local Release suite passed 512 automated cases and 11 non-audible device cases. The maintainer then installed it on Windows 11 and reported installation, playback, wired reconnect, a 30-minute two-output session and uninstall as working. The work is on `main`; the version tag and the release wait for approval. [Phase 08 report](phases/PHASE-08.md)
 
-Open before the Beta is announced: repository visibility, the README screenshot, the SmartScreen wording check, and an intermittent allocation test on the macOS CI job. [Release readiness](phases/PHASE-08.md#release-readiness)
+Open before the Beta is announced: repository visibility, the README screenshot, the SmartScreen wording check, and an intermittent allocation test on the macOS CI job (since addressed, see above). [Release readiness](phases/PHASE-08.md#release-readiness)
 
 ## Phase 07 baseline
 

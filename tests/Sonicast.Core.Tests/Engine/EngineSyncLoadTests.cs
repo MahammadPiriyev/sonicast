@@ -33,17 +33,21 @@ public sealed class EngineSyncLoadTests(ITestOutputHelper output)
         var snapshot = rig.Engine!.GetSnapshot();
         Assert.True(snapshot.Endpoints.Count(e => e.SyncAddedDelayMilliseconds > 0) >= 2);
 
-        var before = GC.GetTotalAllocatedBytes(precise: true);
+        var totalBefore = GC.GetTotalAllocatedBytes(precise: true);
+        var threadsBefore = rig.AudioThreadAllocatedBytes();
+        var producedBefore = rig.Source.FramesProduced;
         var writesBefore = rig.Sinks.Sum(s => s.WriteCalls);
         Thread.Sleep(1500);
-        var allocated = GC.GetTotalAllocatedBytes(precise: true) - before;
+        var total = GC.GetTotalAllocatedBytes(precise: true) - totalBefore;
+        var allocated = rig.AudioThreadAllocatedBytes().Zip(threadsBefore, (after, before) => after - before).ToArray();
         var writes = rig.Sinks.Sum(s => s.WriteCalls) - writesBefore;
 
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"SIMULATED 8 sinks, {mode}, 1.5 s steady state: {writes} render cycles, {allocated} bytes allocated process-wide"));
+            $"SIMULATED 8 sinks, {mode}, 1.5 s steady state: {writes} render cycles, {allocated.Sum()} bytes allocated by the audio threads ({total} process-wide)"));
         Assert.True(writes > 8 * 100, $"expected the pipelines to keep rendering, saw {writes} cycles");
-        // Any per-cycle allocation (even 8 bytes) would exceed this by far; the budget covers runtime background noise.
-        Assert.True(allocated < 24 * 1024, $"audio path allocated {allocated} bytes in 1.5 s");
+        Assert.True(rig.Source.FramesProduced > producedBefore, "expected the producer to keep running");
+        // Exactly zero on every render thread and on the producer (one entry per thread, sinks first).
+        Assert.Equal(new long[allocated.Length], allocated);
         Assert.All(rig.Sinks, sink => Assert.Equal(0, sink.OverWrites));
     }
 

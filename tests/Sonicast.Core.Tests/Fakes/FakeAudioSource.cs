@@ -15,12 +15,16 @@ public sealed class FakeAudioSource : IAudioSource
     private int _stopCount;
     private int _disposeCount;
     private Exception? _simulatedFault;
+    private long _producerThreadAllocatedBytes;
 
     /// <summary>Creates the source.</summary>
     public FakeAudioSource(double frequencyHz = 440, float amplitude = 0.1f, int sampleRate = 48000, int channels = 2)
     {
-        _tone = new ToneSource(frequencyHz, amplitude, sampleRate, channels);
+        _tone = new ToneSource(frequencyHz, amplitude, sampleRate, channels, null, null, () => new AllocationProbeTimer(this));
     }
+
+    /// <summary>Managed bytes allocated so far by the producer thread, as of its latest timer wait.</summary>
+    public long ProducerThreadAllocatedBytes => Volatile.Read(ref _producerThreadAllocatedBytes);
 
     /// <summary>When true, <see cref="Initialize"/> throws.</summary>
     public bool FailOnInitialize { get; set; }
@@ -101,4 +105,18 @@ public sealed class FakeAudioSource : IAudioSource
 
     /// <inheritdoc />
     public bool TryCompleteShutdown() => !ShutdownPending;
+
+    // The default pacing, plus one allocation sample per block taken on the producer thread.
+    private sealed class AllocationProbeTimer(FakeAudioSource owner) : IProducerTimer
+    {
+        private readonly SleepProducerTimer _inner = new();
+
+        public void WaitUntil(long timestamp)
+        {
+            Volatile.Write(ref owner._producerThreadAllocatedBytes, GC.GetAllocatedBytesForCurrentThread());
+            _inner.WaitUntil(timestamp);
+        }
+
+        public void Dispose() => _inner.Dispose();
+    }
 }

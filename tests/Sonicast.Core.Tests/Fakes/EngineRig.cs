@@ -62,5 +62,12 @@ internal sealed class EngineRig : IDisposable
         Poll.UntilOrFail(() => sink.WriteCalls >= target, $"{sink.EndpointId} to receive {writes} more writes");
     }
 
+    /// <summary>
+    /// Allocation counters of the audio threads only: one per sink in <see cref="Sinks"/> order, then the producer.
+    /// Process-wide counters also see the test host, which reports earlier results while a test is running.
+    /// </summary>
+    public long[] AudioThreadAllocatedBytes() =>
+        [.. Sinks.Select(s => s.RenderThreadAllocatedBytes), Source.ProducerThreadAllocatedBytes];
+
     public void Dispose() => Engine?.Dispose();
 }
