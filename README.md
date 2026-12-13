@@ -6,10 +6,8 @@ Sonicast plays your PC's sound on several devices at once, for example your spea
 
 **[Download for Windows](https://github.com/MahammadPiriyev/sonicast/releases/latest)**
 
-https://github.com/user-attachments/assets/fc2455ff-dbc0-497f-9962-96dc27f41bc0
-
 <p align="center">
-  <img src="docs/images/sonicast.png" width="560" alt="Sonicast main window: AirPods as the Windows default, speakers ready to be added and a headset that is not connected">
+  <img src="docs/images/sonicast-demo.gif" width="720" alt="Sonicast demo: system audio is sent to Bluetooth headphones, speakers and wired headphones">
 </p>
 
 > Sonicast is an early release. It works on the setups we have tried, but not every kind of device has been tested yet. See [Known limitations](#known-limitations).
@@ -59,6 +57,10 @@ To stop, turn the switches off or press the button in the bottom left. Press it 
 
 ## What you see
 
+<p align="center">
+  <img src="docs/images/sonicast.png" width="560" alt="Sonicast main window: AirPods as the Windows default, speakers ready to be added and a headset that is not connected">
+</p>
+
 | On screen | What it means |
 |---|---|
 | **Windows default, plays directly** | The device Windows is set to use. It already plays on its own, so it has no switch. Add your *other* devices. |
@@ -68,7 +70,7 @@ To stop, turn the switches off or press the button in the bottom left. Press it 
 | **Master** | The level Sonicast sends to all added devices. |
 | **Listening to** | All system audio, or only one app. |
 
-In the picture above, the AirPods are the Windows default and the speakers can be added next to them.
+In this picture, the AirPods are the Windows default and the speakers can be added next to them.
 
 ### Devices that are not connected yet
 
