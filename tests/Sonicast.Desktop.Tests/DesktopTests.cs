@@ -244,6 +244,32 @@ public sealed class DesktopTests : IDisposable
         Assert.Equal("desk", Assert.Single(store.ListNames()));
     }
 
+    [Fact]
+    public async Task DevicesAddedDuringASessionAppearAfterItStops()
+    {
+        var audio = new TestAudio([Available]);
+        using var model = new MainViewModel(audio, new(_directory), new DesktopSettings(), null);
+        await model.RefreshAsync();
+        Assert.Single(model.Outputs).Selected = true;
+        var playback = model.TogglePlaybackCommand.ExecuteAsync(null);
+        await audio.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        model.Poll();
+
+        // The session publishes no new inventory, as when a device arrives while the old session is draining.
+        var added = Available with { Id = "fake:added", FriendlyName = "Added output" };
+        audio.Endpoints = [Available, added];
+        audio.AllowCleanup.TrySetResult();
+        await model.TogglePlaybackCommand.ExecuteAsync(null);
+        await playback.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        if (model.RefreshOutputsCommand.ExecutionTask is { } refresh)
+        {
+            await refresh.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+
+        Assert.False(model.Running);
+        Assert.Contains(model.Devices, row => row.Endpoint.Id == added.Id);
+    }
+
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
     private sealed class TestAudio(IReadOnlyList<EndpointInfo> endpoints, string? refusedOutput = null) : IDesktopAudio
@@ -254,8 +280,9 @@ public sealed class DesktopTests : IDisposable
         public int Sessions { get; private set; }
         public bool CleanedUp { get; private set; }
         public PlaybackRun? Run { get; private set; }
+        public IReadOnlyList<EndpointInfo> Endpoints { get; set; } = endpoints;
 
-        public AudioInventory Discover() => new(endpoints, [ApplicationSource.SystemAudio], true);
+        public AudioInventory Discover() => new(Endpoints, [ApplicationSource.SystemAudio], true);
 
         public void Play(PlaybackRequest request, PlaybackRun run)
         {

@@ -352,6 +352,12 @@ internal sealed partial class MainViewModel : ObservableObject, IDisposable
             Peak = 0;
             UpdateLiveRows(null);
             RefreshOutputLists();
+            // Idle device notifications are ignored during a session, and the last session inventory can predate
+            // changes made while it stopped. Read the catalog once so the list is current again.
+            if (!Closing && RefreshOutputsCommand.CanExecute(null))
+            {
+                RefreshOutputsCommand.Execute(null);
+            }
         }
     }
 
