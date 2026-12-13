@@ -102,9 +102,9 @@ Evidence: `docs/research/*.md` (cited by file name). Experiment IDs (E-…, Q…
 ## D-024 · Accepted — Test framework
 - **Selected:** xUnit v3 (`xunit.v3`, Apache-2.0; 4.0.4 verified 2026-12-04 on nuget.org — re-verify at Phase 02 start).
 
-## D-025 · Open — Licensing
-- **Context:** current application packages include NAudio (MIT) and xUnit v3 (Apache-2.0).
-- **Selected:** decide the project license in Phase 11 (candidates MIT or Apache-2.0). Rule: no GPL/LGPL or non-OSI dependencies without a new decision.
+## D-025 · Accepted — MIT license
+- **Context:** application packages include NAudio, Avalonia, CommunityToolkit.Mvvm and the .NET runtime (MIT), and Skia and ANGLE (BSD 3-Clause).
+- **Selected:** MIT, chosen by the maintainer on 2026-12-13. Rule unchanged: no GPL/LGPL or non-OSI dependencies without a new decision. Shipped notices are in `THIRD-PARTY-NOTICES.md`.
 
 ---
 
@@ -243,3 +243,7 @@ The desktop centres on source, devices and one Start/Stop control; technical con
 ## D-051 · 2026-12-13 · Accepted — Windows-first public Beta
 
 The Windows build is released as a public Beta before Linux and macOS work starts. Windows is the only backend with implementation, device-lifecycle handling and physical validation; holding it for other platforms would delay feedback on the core promise without reducing risk. Linux (PipeWire) and macOS (Core Audio) follow on the same portable Core, and a stable cross-platform release comes after their validation. Phase 08 packages the Windows Beta; it does not start without approval. Physical checks that remain pending are listed in the Beta release notes rather than reported as passed. Precompiled (ReadyToRun) output is used for runtime-specific publish because it reached the first window in about half the time of the JIT build in measured launches. [Phase 07](phases/PHASE-07.md)
+
+## D-052 · 2026-12-13 · Accepted — Per-user Inno Setup installer and self-contained folder publish
+
+The Windows Beta ships as a per-user Inno Setup installer and a portable ZIP, both from one self-contained win-x64 ReadyToRun publish. Per-user installation needs no administrator rights. The application is published as a folder without trimming or single-file bundling: trimming is unsafe for the reflection and COM interop the UI and audio libraries use, and single-file native extraction adds a startup step and antivirus friction for no user benefit. Release publish omits debug symbols because the XAML compiler records local source paths in them; package PDB and XML documentation files are removed. Inno Setup 6.7.4 is a build tool pinned by SHA-256, not a runtime dependency. MSIX was not selected because it requires a signing certificate to install outside the Store. Builds are unsigned until a certificate exists, which the user documentation states. Version tags create a draft pre-release only; publishing stays manual. [Phase 08](phases/PHASE-08.md) · [Inno Setup](https://jrsoftware.org/isinfo.php)

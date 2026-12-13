@@ -325,6 +325,31 @@ Use a Release build and close other heavy workloads. Record the host, build type
 
 See the [Phase 07 report](phases/PHASE-07.md) for results.
 
+## Phase 08 installer validation
+
+`packaging/windows/Test-Installer.ps1` runs on a disposable Windows machine after `Build-Release.ps1 -UpgradeBaseline`. The release workflow runs it on a fresh GitHub-hosted runner. It never starts casting, so no audio is played. It refuses to run where Sonicast is installed or has settings.
+
+| Area | Automated checks |
+|---|---|
+| Artifacts | SHA-256 values, portable ZIP contents, self-contained runtime, no debug symbols, product version |
+| Clean install | Default per-user folder, Start Menu shortcut, no Desktop shortcut unless selected, Windows Settings entry, app window opens using its own runtime |
+| Running app | Setup refuses while Sonicast is open; closing the window exits with no leftover process |
+| Upgrade and reinstall | Chosen folder and shortcut kept, version updated, settings and calibration files unchanged, saved setting still applied |
+| Uninstall | Program folder, shortcuts and registration removed, user data kept |
+| Stability | No Sonicast crash in the Application event log |
+
+Result on 2026-12-13, Windows Server 2025 runner, commit `b4bd26e`: 53/53 PASS ([run](https://github.com/MahammadPiriyev/sonicast/actions/runs/49109267209)). Local hardware-independent Release suite for the same commit: 512/512 PASS; non-audible device cases: 11/11 PASS (run before the test-only change).
+
+Manual checks on a consumer Windows 11 PC, which the server-based runner does not replace (all PENDING):
+
+| Check | Result to record |
+|---|---|
+| Download the installer with a browser and start it | SmartScreen wording and whether the documented steps match |
+| Install with the wizard, using the launch and Desktop shortcut options | Each page reads correctly in the dark style at 100 % and higher display scaling |
+| Start menu, taskbar and tray icons | Sharp icon in light and dark Windows themes |
+| Uninstall from Settings > Apps while the app is in the tray | Prompt to close appears; removal completes after closing |
+
+
 ## Phase 04 final physical validation (tests A–H, M)
 
 **Partly checked by ear.** The [Phase 04 report](phases/PHASE-04.md#physical-session-wired--bluetooth-by-ear) records tests A–C and the pending checks. Every step that plays sound needs the maintainer's explicit go-ahead. No microphone is used by Sonicast; a phone or external recorder is used only for measurement and nothing is stored by Sonicast.

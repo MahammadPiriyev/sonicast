@@ -14,7 +14,7 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 | 05 | Avalonia desktop UI | Implemented and validated without audible playback ([report](phases/PHASE-05.md)) |
 | 06 | Device lifecycle and recovery | Implemented; Bluetooth, USB and HDMI physical checks pending ([report](phases/PHASE-06.md)) |
 | 07 | Windows final testing and optimization | Closed for implementation; physical checks PENDING ([report](phases/PHASE-07.md)) |
-| 08 | Windows Beta packaging and release | Next; awaiting approval |
+| 08 | Windows Beta packaging and release | Packaged and validated; publication awaiting approval ([report](phases/PHASE-08.md)) |
 | 09 | Linux audio backend | Planned |
 | 10 | macOS audio backend | Planned |
 | 11 | Cross-platform testing and optimization | Planned |
@@ -70,7 +70,8 @@ Every phase follows the completion protocol in [Phase completion protocol](#phas
 - **Acceptance:** warning-free builds, regression tests for fixed defects, before/after measurements, and release blockers listed. [Report](phases/PHASE-07.md)
 
 ## Phase 08 — Windows Beta packaging and release
-- **Objectives:** self-contained Windows package, release workflow, license, contributor documents, release notes and a public Beta.
+- **Objectives:** self-contained Windows package, installer, release workflow, license, user documentation, release notes and a public Beta.
+- **Acceptance:** install, upgrade and uninstall verified on an isolated Windows machine; publication approved separately. Contributor documents are deferred until outside contributions are invited. [Report](phases/PHASE-08.md)
 
 ## Phase 09 — Linux audio backend
 - **Objectives:** implement and verify PipeWire endpoint discovery, eligible capture, rendering, and lifecycle handling on supported Linux configurations.
